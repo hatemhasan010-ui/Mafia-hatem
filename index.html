@@ -198,6 +198,7 @@ const isM=r=>r==="godfather"||r==="silencer"||r==="mafia";
 const cimg=(r,w)=>ROLES[r]&&ROLES[r].img?`<img class="cardimg" src="${CARDS[r]}" alt="${ROLES[r].n}"${w?` style="max-width:${w}px"`:""}>`:"";
 const LROWS=[["godfather","🔫 شيخ المافيا"],["silencer","🤐 مافيا التسكيت"],["mafia","🕴️ مافيا"],["medic","🚑 إسعاف الصالحين"],["elder","🔮 شيخ الصالحين"],["mayor","🎖️ عمدة الصالحين"],["sniper","🎯 قناص الصالحين"],["boy","🧒 الولد الصالح"]];
 const WHY={k:"قُنص أثناء الليل",s:"أصابته طلقة القناص",x:"خرج بعد خطأ القناص"};
+const DBG={post:"-",es:"-",got:0};
 let R=null,M=null,P=null,syncT=null,ES=null,TP="";
 const RELAY="https://ntfy.sh/";
 function topicOf(c){return "mfa-"+String(c).toLowerCase()+"-q8z"}
@@ -206,12 +207,13 @@ async function room(code){
  if(ES){try{ES.close()}catch(e){}ES=null}
  try{
   ES=new EventSource(TP+"/sse?since="+(Math.floor(Date.now()/1000)-3));
-  ES.onmessage=ev=>{try{const o=JSON.parse(ev.data);if(o.event!=="message")return;feed(JSON.parse(o.message))}catch(e){}};
+  ES.onopen=()=>{DBG.es="متصل"};ES.onerror=()=>{DBG.es="خطأ/إعادة اتصال"};
+  ES.onmessage=ev=>{DBG.got++;try{const o=JSON.parse(ev.data);if(o.event!=="message")return;feed(JSON.parse(o.message))}catch(e){}};
  }catch(e){return null}
  R=true;return R;
 }
 function feed(m){if(!m)return;if(m.t==="batch"){(m.l||[]).forEach(feed);return}if(m.t)onMsg(m)}
-function post(o){try{fetch(TP,{method:"POST",body:JSON.stringify(o)}).catch(()=>{})}catch(e){}}
+function post(o){try{fetch(TP,{method:"POST",body:JSON.stringify(o)}).then(r=>{DBG.post=r.status}).catch(e=>{DBG.post="فشل: "+(e&&e.message||e)})}catch(e){}}
 const bl=o=>new TextEncoder().encode(JSON.stringify(o)).length+2;
 function sendMany(a){let cur=[],len=0;a.forEach(m=>{const l=bl(m);if(len+l>3400&&cur.length){post({t:"batch",l:cur});cur=[];len=0}cur.push(m);len+=l});if(cur.length)post({t:"batch",l:cur})}
 function send(m){post(m)}
@@ -425,7 +427,7 @@ function hostRender(){
   <div class="card">${LROWS.map(([k,l])=>`<div class="row"><div class="lbl">${l}</div><div class="step"><button onclick="mchg('${k}',1)">+</button><b>${M.cfg[k]}</b><button onclick="mchg('${k}',-1)">−</button></div></div>`).join("")}<div class="row"><div class="lbl">🧑 مواطن صالح</div><b style="font-size:18px">${Math.max(0,mcit())}</b></div></div>
   ${M.cfg.godfather?"":`<div class="hint">بدون شيخ المافيا، يتفق باقي المافيا على القنص.</div>`}
   ${ok?"":`<div class="hint">تحتاج 4 لاعبين على الأقل، ومافيا واحداً على الأقل وأقل من نصف العدد.</div>`}
-  <button class="btn" ${ok?"":"disabled"} onclick="hostStart()">ابدأ اللعبة 🎲</button><button class="btn sec" onclick="home()">إلغاء</button>`;
+  <p class="sub" style="font-size:12px;opacity:.7">اتصال — استقبال: ${DBG.es} | إرسال: ${DBG.post} | وصل: ${DBG.got}</p><button class="btn" ${ok?"":"disabled"} onclick="hostStart()">ابدأ اللعبة 🎲</button><button class="btn sec" onclick="home()">إلغاء</button>`;
   const q=document.getElementById("qr");
   try{new QRCode(q,{text:url,width:180,height:180,colorDark:"#000000",colorLight:"#ffffff",correctLevel:QRCode.CorrectLevel.M})}catch(e){q.textContent="الرمز غير متاح، استخدم الرابط أدناه"}
  }else if(M.ph==="reveal"){
@@ -603,7 +605,7 @@ function pRender(){
  const s=P.st,v=P.pv;
  const wait=t=>{$.innerHTML=`<div class="card big"><div class="emoji">⏳</div><p class="sub">${t}</p></div>`};
  if(P.closed){setBody("");return wait("بدأت اللعبة قبل انضمامك. انتظر الجولة القادمة.")}
- if(!s){setBody("");$.innerHTML=`<div class="card big"><div class="emoji">📡</div><p class="sub">${Date.now()-P.t0>8000?"لا يوجد رد من الهاتف الأساسي. تأكد من الرمز وأن اللعبة مفتوحة.":"جارٍ الاتصال…"}</p></div><button class="btn sec" onclick="home()">خروج</button>`;return}
+ if(!s){setBody("");$.innerHTML=`<div class="card big"><div class="emoji">📡</div><p class="sub">${Date.now()-P.t0>8000?"لا يوجد رد من الهاتف الأساسي. تأكد من الرمز وأن اللعبة مفتوحة.<br><small style=\"opacity:.7\">تشخيص — إرسال: "+DBG.post+" | استقبال: "+DBG.es+" | وصل: "+DBG.got+"</small>":"جارٍ الاتصال…"}</p></div><button class="btn sec" onclick="home()">خروج</button>`;return}
  setBody((s.ph==="day"||s.ph==="vres")?"day":"");
  if(s.ph==="lobby"){
   $.innerHTML=`<div class="bar"><span class="pill">رمز ${esc(P.c)}</span></div><div class="card big"><div class="emoji">✅</div><h2>أنت داخل يا ${esc(P.name)}</h2><p class="sub">بانتظار بدء اللعبة…</p></div><div class="card">${s.lob.map(p=>`<div class="row"><span class="lbl">${esc(p.n)}${p.id===P.id?" (أنت)":""}</span></div>`).join("")}</div>`;return;
