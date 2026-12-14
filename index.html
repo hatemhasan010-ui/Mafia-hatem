@@ -363,6 +363,9 @@ function hostMsg(m){
   if(allDone()){if(M.ph==="night")resolveNight();else resolveVote()}else hostRender();
  }
 }
+let BT=null;
+function addBots(){if(!M||M.ph!=="lobby")return;let k=M.lobby.filter(p=>/^bot/.test(p.id)).length;for(let i=0;i<7&&M.lobby.length<20;i++){k++;M.lobby.push({id:"bot"+k,name:"بوت "+k})}autoM();send(pub());hostRender()}
+function botsAct(){clearTimeout(BT);if(!M||!M.pl.length)return;BT=setTimeout(()=>{if(!M)return;for(const p of M.pl){if(!/^bot/.test(p.id))continue;for(const x of prompts(p)){if(M.acts[p.id+":"+x.s]!==undefined||!x.opts.length)continue;const o=x.opts[Math.floor(Math.random()*x.opts.length)];hostMsg({t:"act",c:M.code,id:p.id,s:x.s,tg:o.id});botsAct();return}}},500)}
 function hostStart(){
  const c=M.cfg,n=M.lobby.length,roles=[];
  Object.keys(c).forEach(k=>{for(let i=0;i<c[k];i++)roles.push(k)});
@@ -425,7 +428,7 @@ function hostStatus(){return `<div class="card">${M.pl.map(p=>{
  const me=M.me&&M.me.id===p.id;let act="";
  if(p.alive&&!me)act=M.kc===p.id?`<span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><button class="kb" onclick="doOut('${p.id}','elim')">⚖️ إقصاء</button><button class="kb" onclick="doOut('${p.id}','kill')">🔪 قتل</button><button class="kb g" onclick="noKick()">إلغاء</button></span>`:`<button class="kb g" onclick="askKick('${p.id}')">⋯ خيارات</button>`;
  return `<div class="row"><span class="lbl" style="${p.alive?"":"opacity:.5"}">${esc(p.name)}${me?" (أنت)":""} ${p.alive?"":" 💀 <small style=\"display:inline;color:var(--ac)\">"+(p.how==="kill"?"🔪 قتل":"⚖️ إقصاء")+" · "+ROLES[p.role].e+" "+ROLES[p.role].n+"</small>"}${M.silenced===p.id?" 🤐":""}${M.mayor===p.id?" 🎖️":""}${M.seeAll&&!M.me&&p.alive?` <small style="display:inline;color:var(--mu)">— ${ROLES[p.role].e} ${ROLES[p.role].n}</small>`:""}</span>${act}</div>`}).join("")}</div>`}
-function hostRender(){
+function hostRender(){try{botsAct()}catch(e){}
  if(!M)return;
  hostPlayerSync();
  narrate();
@@ -441,7 +444,7 @@ function hostRender(){
   <div class="card">${LROWS.map(([k,l])=>`<div class="row"><div class="lbl">${l}</div><div class="step"><button onclick="mchg('${k}',1)">+</button><b>${M.cfg[k]}</b><button onclick="mchg('${k}',-1)">−</button></div></div>`).join("")}<div class="row"><div class="lbl">🧑 مواطن صالح</div><b style="font-size:18px">${Math.max(0,mcit())}</b></div></div>
   ${M.cfg.godfather?"":`<div class="hint">بدون شيخ المافيا، يتفق باقي المافيا على القنص.</div>`}
   ${ok?"":`<div class="hint">تحتاج 4 لاعبين على الأقل، ومافيا واحداً على الأقل وأقل من نصف العدد.</div>`}
-  <p class="sub" style="font-size:12px;opacity:.7">اتصال — استقبال: ${DBG.es} | إرسال: ${DBG.post} | وصل: ${DBG.got}</p><button class="btn" ${ok?"":"disabled"} onclick="hostStart()">ابدأ اللعبة 🎲</button><button class="btn sec" onclick="home()">إلغاء</button>`;
+  <p class="sub" style="font-size:12px;opacity:.7">اتصال — استقبال: ${DBG.es} | إرسال: ${DBG.post} | وصل: ${DBG.got}</p><button class="btn sec" onclick="addBots()">🤖 إضافة 7 بوتات (للاختبار)</button><button class="btn" ${ok?"":"disabled"} onclick="hostStart()">ابدأ اللعبة 🎲</button><button class="btn sec" onclick="home()">إلغاء</button>`;
   const q=document.getElementById("qr");
   try{new QRCode(q,{text:url,width:180,height:180,colorDark:"#000000",colorLight:"#ffffff",correctLevel:QRCode.CorrectLevel.M})}catch(e){q.textContent="الرمز غير متاح، استخدم الرابط أدناه"}
  }else if(M.ph==="reveal"){
@@ -631,7 +634,8 @@ function pView(c){
  const s=P.st,v=P.pv,r=ROLES[v.ro];
  const bar=c?"":`<div class="bar"><span class="pill">الجولة ${s.r||1}</span><span class="pill">${v.al?"حي":"💀 خارج اللعبة"}</span><span class="pill">الأحياء ${s.pl.filter(p=>p.a).length}</span></div>`;
  if(s.ph==="reveal"){
-  return bar+`<div class="card big" style="padding:14px"><p class="sub" style="margin:0 0 4px">كرتك السري</p>${cimg(v.ro)}${v.mates.length?`<p class="sub mafia">شركاؤك: ${v.mates.map(esc).join("، ")}</p>`:""}</div>`+(c?"":`<p class="sub">خبّئ شاشتك. الراوي سيبدأ الليل قريباً.</p>`);
+  const hb=`<button class="pl hold" style="-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:manipulation" onpointerdown="showOn()"><span>${P.show?`${r.e} <b class="${r.c}">${r.n}</b>`:"👁️ اضغط مطوّلاً لإظهار كرتك"}</span><span class="t">${esc(P.name)}</span></button>`;
+  return bar+hb+(P.show?`<div class="card big" style="padding:14px">${cimg(v.ro)}${v.mates.length?`<p class="sub mafia">شركاؤك: ${v.mates.map(esc).join("، ")}</p>`:""}</div>`:"")+(c?"":`<p class="sub">خبّئ شاشتك. الراوي سيبدأ الليل قريباً.</p>`);
  }
  const me=`<button class="pl hold" style="-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:manipulation" onpointerdown="showOn()"><span>${P.show?`${r.e} <b class="${r.c}">${r.n}</b>`:"👁️ اضغط مطوّلاً لإظهار كرتك"}</span><span class="t">${esc(P.name)}</span></button>${P.show?cimg(v.ro,260)+(v.mates.length?`<p class="sub mafia">شركاؤك: ${v.mates.map(esc).join("، ")}</p>`:""):""}`;
  let b="";
