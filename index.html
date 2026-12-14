@@ -195,7 +195,8 @@ const DBG={post:"-",es:"-",got:0};
 let R=null,M=null,P=null,syncT=null;
 const RELAY="https://ntfy.sh/";
 function topicOf(c){return "mfa-"+String(c).toLowerCase()+"-q8z"}
-const BROKERS=["wss://broker.emqx.io:8084/mqtt","wss://broker.hivemq.com:8884/mqtt"];
+const BROKERS=["wss://mqtt.eclipseprojects.io:443/mqtt","wss://broker.emqx.io:8084/mqtt","wss://broker.hivemq.com:8884/mqtt","wss://test.mosquitto.org:8081"];
+const BST={};function bsum(){return BROKERS.map((u,i)=>(BST[u]===1?"✅":BST[u]===2?"❌":"…")+(i+1)).join(" ")+" ("+conN()+" متصل)"}
 const LIBS=["https://cdn.jsdelivr.net/npm/mqtt@4.3.7/dist/mqtt.min.js","https://cdnjs.cloudflare.com/ajax/libs/mqtt/4.3.7/mqtt.min.js","https://unpkg.com/mqtt@4.3.7/dist/mqtt.min.js"];
 let CLS=[],PEND=[],TOPIC="";
 function loadLib(i){return new Promise(res=>{if(window.mqtt)return res(true);if(i>=LIBS.length)return res(false);let done=false;const nx=()=>{if(done)return;done=true;clearTimeout(tm);loadLib(i+1).then(res)};const sc=document.createElement("script");sc.src=LIBS[i];sc.onload=()=>{if(done)return;done=true;clearTimeout(tm);if(window.mqtt)res(true);else loadLib(i+1).then(res)};sc.onerror=nx;const tm=setTimeout(nx,7000);document.head.appendChild(sc)})}
@@ -206,13 +207,13 @@ async function room(code){
  TOPIC="mfa/"+String(code).toLowerCase()+"/q8z";
  CLS.forEach(c=>{try{c.end(true)}catch(e){}});CLS=[];PEND=[];DBG.es="تحميل…";DBG.got=0;
  if(!await loadLib(0)){DBG.es="تعذّر تحميل مكتبة الاتصال";return null}
- DBG.es="جارٍ الاتصال…";
+ DBG.es="جارٍ الاتصال…";BROKERS.forEach(u=>{BST[u]=0});
  BROKERS.forEach(u=>{
   try{
    const c=mqtt.connect(u,{clientId:"mfa"+Math.random().toString(36).slice(2,10),clean:true,reconnectPeriod:3000,connectTimeout:8000,keepalive:30});
-   c.on("connect",()=>{c.subscribe(TOPIC,{qos:0},()=>{DBG.es="متصل ("+conN()+")";flush()})});
-   c.on("close",()=>{DBG.es=conN()?"متصل ("+conN()+")":"غير متصل"});
-   c.on("error",e=>{DBG.last=String(e&&e.message||e)});
+   c.on("connect",()=>{BST[u]=1;c.subscribe(TOPIC,{qos:0},()=>{DBG.es=bsum();flush()})});
+   c.on("close",()=>{if(BST[u]!==1)BST[u]=2;else BST[u]=2;DBG.es=bsum()});
+   c.on("error",e=>{BST[u]=2;DBG.last=String(e&&e.message||e);DBG.es=bsum()});
    c.on("message",(tp,pl)=>{DBG.got++;try{feed(JSON.parse(pl.toString()))}catch(e){}});
    CLS.push(c);
   }catch(e){}
