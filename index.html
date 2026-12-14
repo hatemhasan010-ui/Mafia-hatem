@@ -196,9 +196,9 @@ let R=null,M=null,P=null,syncT=null;
 const RELAY="https://ntfy.sh/";
 function topicOf(c){return "mfa-"+String(c).toLowerCase()+"-q8z"}
 const BROKERS=["wss://broker.emqx.io:8084/mqtt","wss://broker.hivemq.com:8884/mqtt"];
-const LIBS=["https://cdn.jsdelivr.net/npm/mqtt@4.3.7/dist/mqtt.min.js","https://cdnjs.cloudflare.com/ajax/libs/mqtt/4.3.7/mqtt.min.js"];
+const LIBS=["https://cdn.jsdelivr.net/npm/mqtt@4.3.7/dist/mqtt.min.js","https://cdnjs.cloudflare.com/ajax/libs/mqtt/4.3.7/mqtt.min.js","https://unpkg.com/mqtt@4.3.7/dist/mqtt.min.js"];
 let CLS=[],PEND=[],TOPIC="";
-function loadLib(i){return new Promise(res=>{if(window.mqtt)return res(true);if(i>=LIBS.length)return res(false);const sc=document.createElement("script");sc.src=LIBS[i];sc.onload=()=>res(!!window.mqtt);sc.onerror=()=>loadLib(i+1).then(res);document.head.appendChild(sc)})}
+function loadLib(i){return new Promise(res=>{if(window.mqtt)return res(true);if(i>=LIBS.length)return res(false);let done=false;const nx=()=>{if(done)return;done=true;clearTimeout(tm);loadLib(i+1).then(res)};const sc=document.createElement("script");sc.src=LIBS[i];sc.onload=()=>{if(done)return;done=true;clearTimeout(tm);if(window.mqtt)res(true);else loadLib(i+1).then(res)};sc.onerror=nx;const tm=setTimeout(nx,7000);document.head.appendChild(sc)})}
 function conN(){return CLS.filter(c=>c.connected).length}
 function flush(){if(!conN())return;const q=PEND;PEND=[];q.forEach(t=>pubRaw(t))}
 function pubRaw(t){if(M&&M.local)return 1;let ok=0;CLS.forEach(c=>{if(c.connected){try{c.publish(TOPIC,t,{qos:0});ok++}catch(e){}}});DBG.post=ok?"ok×"+ok:"فشل";return ok}
@@ -246,9 +246,11 @@ function resHtml(r){
 
 /* ---------- المضيف ---------- */
 async function hostNew(){
- setBody("");$.innerHTML=`<div class="card big"><p class="sub">جارٍ الاتصال…</p></div>`;
+ setBody("");$.innerHTML=`<div class="card big"><p class="sub">جارٍ الاتصال…</p><p class="sub" id="dbgs" style="font-size:12px;opacity:.7"></p></div>`;
+ const _t=setInterval(()=>{const e=document.getElementById("dbgs");if(e)e.textContent=(DBG.es||"")+" "+(DBG.last||"")},500);setTimeout(()=>clearInterval(_t),30000);
  const code=Math.random().toString(36).slice(2,6).toUpperCase();
- if(!await room(code))return noRoom();
+ let okr=false;try{okr=await room(code)}catch(e){DBG.last=String(e&&e.message||e)}
+ if(!okr){$.innerHTML=`<div class="card big"><div class="emoji">📡</div><p class="sub">تعذّر تحميل مكتبة الاتصال. تأكد من الإنترنت ثم أعد المحاولة.<br><small style="opacity:.7">${esc(DBG.es||"")} ${esc(DBG.last||"")}</small></p></div><button class="btn" onclick="hostNew()">إعادة المحاولة</button><button class="btn sec" onclick="home()">رجوع</button>`;return}
  M={code,ph:"lobby",lobby:[],pl:[],round:0,acts:{},ann:null,res:null,det:{},cfg:{},manual:false,w:null,silenced:null,mayor:null,pend:null,after:null,me:null,hname:"",kc:null,ban:{},voice:false,seeAll:false,spk:null,flash:null,vopen:false,ropen:false,recErr:""};
  try{M.voice=localStorage.getItem("mafia-voice")==="1"}catch(e){}
  try{M.hname=localStorage.getItem("mafia-name")||""}catch(e){}
