@@ -41,6 +41,7 @@ input.nm{width:100%;padding:12px;border-radius:12px;border:1px solid var(--line)
 .pl span.t{color:var(--mu);font-size:13px;text-decoration:none}
 .hint{background:rgba(240,180,41,.12);border:1px solid rgba(240,180,41,.4);color:var(--gd);border-radius:12px;padding:10px 12px;font-size:14px;line-height:1.6;margin-bottom:12px}
 .res{font-size:22px;font-weight:800;text-align:center;margin:10px 0}
+.kb{border:1px solid var(--ac);background:var(--ac);color:#fff;border-radius:10px;padding:6px 10px;font-size:13px;cursor:pointer;font-family:inherit}.kb.g{background:none;color:var(--mu);border-color:var(--line)}
 .cardimg{display:block;width:100%;max-width:300px;margin:8px auto;border-radius:14px;box-shadow:0 6px 24px rgba(0,0,0,.5)}
 </style>
 <div id="app"></div>
@@ -239,7 +240,8 @@ async function hostNew(){
  setBody("");$.innerHTML=`<div class="card big"><p class="sub">جارٍ الاتصال…</p></div>`;
  const code=Math.random().toString(36).slice(2,6).toUpperCase();
  if(!await room(code))return noRoom();
- M={code,ph:"lobby",lobby:[],pl:[],round:0,acts:{},ann:null,res:null,det:{},cfg:{},manual:false,w:null,silenced:null,mayor:null,pend:null,after:null};
+ M={code,ph:"lobby",lobby:[],pl:[],round:0,acts:{},ann:null,res:null,det:{},cfg:{},manual:false,w:null,silenced:null,mayor:null,pend:null,after:null,me:null,hname:"",kc:null,ban:{}};
+ try{M.hname=localStorage.getItem("mafia-name")||""}catch(e){}
  autoM();hostRender();clearInterval(syncT);
 }
 function csum(){return Object.values(M.cfg).reduce((a,b)=>a+b,0)}
@@ -255,12 +257,31 @@ function mchg(k,d){
  M.manual=true;const v=M.cfg[k]+d;if(v<0)return;if(k!=="mafia"&&v>1)return;if(d>0&&mcit()<=0)return;
  M.cfg[k]=v;hostRender();
 }
-function kick(id){M.lobby=M.lobby.filter(p=>p.id!==id);autoM();send(pub());hostRender()}
+function askKick(id){M.kc=id;hostRender()}
+function noKick(){M.kc=null;hostRender()}
+function toggleHost(){
+ if(M.me){M.lobby=M.lobby.filter(p=>p.id!==M.me.id);M.me=null;P=null}
+ else{const nm0=clean(M.hname)||"المضيف",id=myId();M.me={id,name:nm0};M.lobby=M.lobby.filter(p=>p.id!==id);M.lobby.push({id,name:nm0,host:true});
+  P={c:M.code,id,name:nm0,joined:true,st:null,pv:null,show:false,sel:{},sent:{},key:"",t0:Date.now()}}
+ autoM();send(pub());hostRender();
+}
+function doKick(id){
+ M.kc=null;if(M.me&&id===M.me.id)return;
+ if(M.ph==="lobby"){M.lobby=M.lobby.filter(p=>p.id!==id);M.ban[id]=1;send({t:"kicked",c:M.code,id});autoM();send(pub());hostRender();return}
+ const p=M.pl.find(q=>q.id===id);if(!p||!p.alive)return;
+ p.alive=false;p.kicked=true;M.ban[id]=1;send({t:"kicked",c:M.code,id});
+ Object.keys(M.acts).forEach(k=>{if(k.indexOf(id+":")===0)delete M.acts[k]});
+ if(M.ph==="boy"&&M.pend&&M.pend.id===id){M.pend=null;M.acts={};goNext(M.after);return}
+ const w=mwin();
+ if(w&&M.ph!=="end"){M.w=w;M.ph="end";M.pend=null;pushAll();hostRender();return}
+ if((M.ph==="night"||M.ph==="day")&&allDone()){if(M.ph==="night")resolveNight();else resolveVote();return}
+ pushAll();hostRender();
+}
 function aliveM(){return M.pl.filter(p=>p.alive)}
 function nm(id){const p=M.pl.find(q=>q.id===id);return p?p.name:null}
 function pub(){
- const o={t:"state",c:M.code,ph:M.ph,r:M.round,pl:M.pl.map(p=>({id:p.id,n:p.name,a:p.alive})),lob:M.lobby.map(p=>({id:p.id,n:p.name})),ann:M.ann,res:M.res,w:M.w,sil:M.silenced?nm(M.silenced):null,my:M.mayor?nm(M.mayor):null,bn:M.pend?M.pend.n:null};
- if(M.ph==="end")o.fin=M.pl.map(p=>({n:p.name,a:p.alive,ro:p.role}));
+ const o={t:"state",c:M.code,ph:M.ph,r:M.round,pl:M.pl.map(p=>({id:p.id,n:p.name,a:p.alive,k:!!p.kicked})),lob:M.lobby.map(p=>({id:p.id,n:p.name})),ann:M.ann,res:M.res,w:M.w,sil:M.silenced?nm(M.silenced):null,my:M.mayor?nm(M.mayor):null,bn:M.pend?M.pend.n:null};
+ if(M.ph==="end")o.fin=M.pl.map(p=>({n:p.name,a:p.alive,k:!!p.kicked,ro:p.role}));
  return o;
 }
 function prompts(p){
@@ -293,6 +314,7 @@ function hostMsg(m){
  if(!M||m.c!==M.code)return;
  if(m.t==="join"){
   const id=String(m.id||"").replace(/[^A-Za-z0-9]/g,"").slice(0,12),n=clean(m.name);if(!id||!n)return;
+  if(M.ban[id]){send({t:"kicked",c:M.code,id});return}
   if(M.ph==="lobby"){
    const e=M.lobby.find(p=>p.id===id);
    if(e)e.name=n;else if(M.lobby.length<20)M.lobby.push({id,name:n});
@@ -357,7 +379,7 @@ function resolveNight(){
  goNext("day");
 }
 function resolveVote(){
- const t={};aliveM().forEach(p=>{const v=M.acts[p.id+":vote"];if(v!==undefined)t[v]=(t[v]||0)+(M.mayor===p.id?3:1)});
+ const t={};aliveM().forEach(p=>{const v=M.acts[p.id+":vote"];if(v!==undefined&&aliveM().some(x=>x.id===v))t[v]=(t[v]||0)+(M.mayor===p.id?3:1)});
  const arr=Object.keys(t).map(k=>({id:k,c:t[k]})).sort((a,b)=>b.c-a.c);
  let el=null;
  if(arr.length&&(arr.length===1||arr[0].c>arr[1].c)){el=M.pl.find(p=>p.id===arr[0].id);el.alive=false}
@@ -372,9 +394,13 @@ function resolveBoy(tg){
  M.pend=null;M.acts={};goNext(M.after);
 }
 function hostAgain(){M.ph="lobby";M.pl=[];M.w=null;M.ann=null;M.res=null;M.round=0;M.silenced=null;M.mayor=null;send(pub());hostRender()}
-function hostStatus(){return `<div class="card">${M.pl.map(p=>`<div class="row"><span class="lbl" style="${p.alive?"":"opacity:.5"}">${esc(p.name)} ${p.alive?"":"💀"}${M.silenced===p.id?" 🤐":""}${M.mayor===p.id?" 🎖️":""}</span></div>`).join("")}</div>`}
+function hostStatus(){return `<div class="card">${M.pl.map(p=>{
+ const me=M.me&&M.me.id===p.id;let act="";
+ if(p.alive&&!me)act=M.kc===p.id?`<span style="display:flex;gap:6px"><button class="kb" onclick="doKick('${p.id}')">تأكيد الطرد</button><button class="kb g" onclick="noKick()">إلغاء</button></span>`:`<button class="kb g" onclick="askKick('${p.id}')">🚪 طرد</button>`;
+ return `<div class="row"><span class="lbl" style="${p.alive?"":"opacity:.5"}">${esc(p.name)}${me?" (أنت)":""} ${p.alive?"":(p.kicked?"🚪":"💀")}${M.silenced===p.id?" 🤐":""}${M.mayor===p.id?" 🎖️":""}</span>${act}</div>`}).join("")}</div>`}
 function hostRender(){
  if(!M)return;
+ hostPlayerSync();
  const day=(M.ph==="day"||M.ph==="vres");setBody(day?"day":"");
  const head=`<div class="bar"><span class="pill">📲 المضيف</span><span class="pill">رمز ${M.code}</span>${M.round?`<span class="pill">الجولة ${M.round}</span>`:""}</div>`;
  if(M.ph==="lobby"){
@@ -382,7 +408,8 @@ function hostRender(){
   const url=BASE+"#join-"+M.code;
   $.innerHTML=`${head}<h2>انضمّوا بمسح الرمز</h2><p class="sub">كل لاعب يمسح الرمز بكاميرا هاتفه ويكتب اسمه.</p>
   <div class="card" style="text-align:center"><div id="qr" style="display:inline-block;background:#fff;padding:12px;border-radius:12px;min-width:160px;min-height:160px"></div><div style="font-size:34px;font-weight:800;letter-spacing:6px;margin-top:10px;direction:ltr">${M.code}</div><p class="sub" style="margin:4px 0 0">أو افتح الصفحة واكتب هذا الرمز</p></div>
-  <div class="card"><div class="lbl" style="margin-bottom:6px">اللاعبون (${n})</div>${n?M.lobby.map(p=>`<div class="row"><span class="lbl">${esc(p.name)}</span><button style="background:none;border:0;color:var(--mu);font-size:18px;cursor:pointer" onclick="kick('${p.id}')">✕</button></div>`).join(""):`<p class="sub" style="margin:6px 0">بانتظار اللاعبين…</p>`}</div>
+  <div class="card"><div class="lbl" style="margin-bottom:6px">اللاعبون (${n})</div>${n?M.lobby.map(p=>{const me=M.me&&M.me.id===p.id;return `<div class="row"><span class="lbl">${esc(p.name)}${me?" (أنت)":""}</span>${me?"":(M.kc===p.id?`<span style="display:flex;gap:6px"><button class="kb" onclick="doKick('${p.id}')">تأكيد الطرد</button><button class="kb g" onclick="noKick()">إلغاء</button></span>`:`<button class="kb g" onclick="askKick('${p.id}')">🚪 طرد</button>`)}</div>`}).join(""):`<p class="sub" style="margin:6px 0">بانتظار اللاعبين…</p>`}</div>
+  <div class="card"><div class="lbl" style="margin-bottom:8px">🎮 هل تشارك باللعب؟</div>${M.me?`<p class="sub" style="margin:0 0 8px">أنت لاعب باسم <b>${esc(M.me.name)}</b></p><button class="btn sec" style="margin:0" onclick="toggleHost()">إلغاء مشاركتي</button>`:`<input class="nm" id="hn" maxlength="16" placeholder="اسمك" value="${esc(M.hname||"")}" oninput="M.hname=this.value"><button class="btn" style="margin:0" onclick="toggleHost()">أشارك باللعب</button>`}</div>
   <div class="card">${LROWS.map(([k,l])=>`<div class="row"><div class="lbl">${l}</div><div class="step"><button onclick="mchg('${k}',1)">+</button><b>${M.cfg[k]}</b><button onclick="mchg('${k}',-1)">−</button></div></div>`).join("")}<div class="row"><div class="lbl">🧑 مواطن صالح</div><b style="font-size:18px">${Math.max(0,mcit())}</b></div></div>
   ${M.cfg.godfather?"":`<div class="hint">بدون شيخ المافيا، يتفق باقي المافيا على القنص.</div>`}
   ${ok?"":`<div class="hint">تحتاج 4 لاعبين على الأقل، ومافيا واحداً على الأقل وأقل من نصف العدد.</div>`}
@@ -404,8 +431,16 @@ function hostRender(){
   $.innerHTML=`${head}<div class="card big">${resHtml(r)}</div><div class="card">${r.tally.map(x=>`<div class="row"><span class="lbl">${esc(x.n)}</span><b>${x.c}</b></div>`).join("")||`<p class="sub">لا أصوات</p>`}</div><button class="btn" onclick="startNightM(false)">الليلة التالية 🌙</button>`;
  }else if(M.ph==="end"){
   const m=M.w==="mafia";setBody(m?"":"day");
-  $.innerHTML=`${head}<div class="card big"><div class="emoji">${m?"🕴️":"🎉"}</div><h1 class="${m?"mafia":"doc"}">${m?"فازت المافيا!":"فاز المواطنون!"}</h1></div><div class="card">${M.pl.map(p=>`<div class="row"><span class="lbl" style="${p.alive?"":"opacity:.5"}">${esc(p.name)} ${p.alive?"":"💀"}</span><b class="${ROLES[p.role].c}">${ROLES[p.role].e} ${ROLES[p.role].n}</b></div>`).join("")}</div><button class="btn" onclick="hostAgain()">جولة جديدة بنفس اللاعبين 🔄</button><button class="btn sec" onclick="home()">خروج</button>`;
+  $.innerHTML=`${head}<div class="card big"><div class="emoji">${m?"🕴️":"🎉"}</div><h1 class="${m?"mafia":"doc"}">${m?"فازت المافيا!":"فاز المواطنون!"}</h1></div><div class="card">${M.pl.map(p=>`<div class="row"><span class="lbl" style="${p.alive?"":"opacity:.5"}">${esc(p.name)} ${p.alive?"":(p.kicked?"🚪":"💀")}</span><b class="${ROLES[p.role].c}">${ROLES[p.role].e} ${ROLES[p.role].n}</b></div>`).join("")}</div><button class="btn" onclick="hostAgain()">جولة جديدة بنفس اللاعبين 🔄</button><button class="btn sec" onclick="home()">خروج</button>`;
  }
+ if(M.me&&P&&P.pv&&["reveal","night","day","boy"].includes(M.ph)){
+  const h=pView(true);
+  if(h)$.insertAdjacentHTML("afterbegin",`<div style="border:2px solid var(--ac);border-radius:16px;padding:10px;margin-bottom:12px"><div class="sub" style="margin:0 0 8px">👤 لاعبك: ${esc(M.me.name)}</div>${h}</div>`);
+ }
+}
+function hostPlayerSync(){
+ if(!M||!M.me||!P)return;
+ P.st=pub();const p=M.pl.find(q=>q.id===M.me.id);P.pv=p?privFor(p):null;pKey();
 }
 
 /* ---------- اللاعب ---------- */
@@ -433,24 +468,28 @@ async function doJoin(){
 }
 function playerMsg(m){
  if(!P||!P.joined||m.c!==P.c)return;
+ if(m.t==="kicked"){if(m.id===P.id){P.kicked=true;P.joined=false;clearInterval(syncT);pRender()}return}
  if(m.t==="state")P.st=m;
  else if(m.t==="priv"&&m.id===P.id)P.pv=m;
  else if(m.t==="closed"&&m.id===P.id)P.closed=true;
  else return;
- const k=(P.st?P.st.ph:"")+"-"+(P.st?P.st.r:"");
- if(k!==P.key){P.key=k;P.sel={};P.sent={}}
+ pKey();
  pRender();
 }
 function pickP(s,id){if(P.sent[s])return;P.sel[s]=id;pRender()}
-function sendAct(s){if(!P.sel[s]||P.sent[s])return;P.sent[s]=true;send({t:"act",c:P.c,id:P.id,s,tg:P.sel[s]});pRender()}
-function sendReveal(){send({t:"reveal",c:P.c,id:P.id})}
+function pKey(){const s=P.st,k=s?s.ph+"-"+s.r:"";if(k!==P.key){P.key=k;P.sel={};P.sent={}}}
+function sendAct(s){if(!P.sel[s]||P.sent[s])return;P.sent[s]=true;const m={t:"act",c:P.c,id:P.id,s,tg:P.sel[s]};if(M)hostMsg(m);else send(m);pRender()}
+function sendReveal(){const m={t:"reveal",c:P.c,id:P.id};if(M)hostMsg(m);else send(m)}
 function togShow(){P.show=!P.show;pRender()}
 function promptHtml(x){
  const d=x.done||P.sent[x.s],sel=P.sel[x.s];
  return `<div class="card" style="padding:12px"><h2 style="margin:0 0 10px;font-size:17px">${esc(x.tx)}</h2>${x.opts.map(o=>`<button class="pl ${sel===o.id?"sel":""}" ${d?"disabled":""} onclick="pickP('${x.s}','${o.id}')">${esc(o.n)}</button>`).join("")}<button class="btn" style="margin-top:2px" ${(!sel||d)?"disabled":""} onclick="sendAct('${x.s}')">${d?"تم ✓":"تأكيد"}</button></div>`;
 }
 function pRender(){
- if(!P||!P.joined)return;
+ if(M){hostRender();return}
+ if(!P)return;
+ if(P.kicked){setBody("");$.innerHTML=`<div class="card big"><div class="emoji">🚪</div><h2>تم طردك من اللعبة</h2></div><button class="btn sec" onclick="home()">رجوع</button>`;return}
+ if(!P.joined)return;
  const s=P.st,v=P.pv;
  const wait=t=>{$.innerHTML=`<div class="card big"><div class="emoji">⏳</div><p class="sub">${t}</p></div>`};
  if(P.closed){setBody("");return wait("بدأت اللعبة قبل انضمامك. انتظر الجولة القادمة.")}
@@ -460,10 +499,13 @@ function pRender(){
   $.innerHTML=`<div class="bar"><span class="pill">رمز ${esc(P.c)}</span></div><div class="card big"><div class="emoji">✅</div><h2>أنت داخل يا ${esc(P.name)}</h2><p class="sub">بانتظار بدء اللعبة…</p></div><div class="card">${s.lob.map(p=>`<div class="row"><span class="lbl">${esc(p.n)}${p.id===P.id?" (أنت)":""}</span></div>`).join("")}</div>`;return;
  }
  if(!v)return wait("جارٍ جلب كرتك…");
- const r=ROLES[v.ro];
- const bar=`<div class="bar"><span class="pill">الجولة ${s.r||1}</span><span class="pill">${v.al?"حي":"💀 خارج اللعبة"}</span><span class="pill">الأحياء ${s.pl.filter(p=>p.a).length}</span></div>`;
+ $.innerHTML=pView(false);
+}
+function pView(c){
+ const s=P.st,v=P.pv,r=ROLES[v.ro];
+ const bar=c?"":`<div class="bar"><span class="pill">الجولة ${s.r||1}</span><span class="pill">${v.al?"حي":"💀 خارج اللعبة"}</span><span class="pill">الأحياء ${s.pl.filter(p=>p.a).length}</span></div>`;
  if(s.ph==="reveal"){
-  $.innerHTML=bar+`<div class="card big" style="padding:14px"><p class="sub" style="margin:0 0 4px">كرتك السري</p>${cimg(v.ro)}${v.mates.length?`<p class="sub mafia">شركاؤك: ${v.mates.map(esc).join("، ")}</p>`:""}</div><p class="sub">خبّئ شاشتك. الراوي سيبدأ الليل قريباً.</p>`;return;
+  return bar+`<div class="card big" style="padding:14px"><p class="sub" style="margin:0 0 4px">كرتك السري</p>${cimg(v.ro)}${v.mates.length?`<p class="sub mafia">شركاؤك: ${v.mates.map(esc).join("، ")}</p>`:""}</div>`+(c?"":`<p class="sub">خبّئ شاشتك. الراوي سيبدأ الليل قريباً.</p>`);
  }
  const me=`<button class="pl" onclick="togShow()"><span>${P.show?`${r.e} <b class="${r.c}">${r.n}</b>`:"👁️ المس لإظهار كرتك"}</span><span class="t">${esc(P.name)}</span></button>${P.show?cimg(v.ro,260)+(v.mates.length?`<p class="sub mafia">شركاؤك: ${v.mates.map(esc).join("، ")}</p>`:""):""}`;
  let b="";
@@ -475,8 +517,8 @@ function pRender(){
    if(v.dr)b+=`<div class="card big"><div class="res ${v.dr.m?"mafia":"doc"}">${esc(v.dr.n)}: ${v.dr.m?"من المافيا!":"ليس من المافيا"}</div></div>`;
   }else b=`<div class="card big"><div class="emoji">😴</div><h2>الليل</h2><p class="sub">أنت نائم. انتظر حتى الصباح…</p></div>`;
  }else if(s.ph==="day"){
-  b=`<div class="card big" style="padding:16px">${annHtml(s.ann,s.sil)}</div>`;
-  if(s.my)b+=`<div class="hint">🎖️ العمدة ${esc(s.my)} كشف نفسه: صوته = 3</div>`;
+  b=c?"":`<div class="card big" style="padding:16px">${annHtml(s.ann,s.sil)}</div>`;
+  if(s.my&&!c)b+=`<div class="hint">🎖️ العمدة ${esc(s.my)} كشف نفسه: صوته = 3</div>`;
   if(v.dr)b+=`<div class="card"><div class="res ${v.dr.m?"mafia":"doc"}">إجابة الحكم، ${esc(v.dr.n)}: ${v.dr.m?"من المافيا!":"ليس من المافيا"}</div></div>`;
   if(!v.al)b+=`<p class="sub">أنت خارج اللعبة. راقب النقاش.</p>`;
   else{
@@ -485,14 +527,17 @@ function pRender(){
    b+=prs.map(promptHtml).join("");
   }
  }else if(s.ph==="boy"){
-  b=prs.length?`<div class="card big" style="padding:16px"><div class="emoji" style="font-size:44px">🧒</div></div>`+prs.map(promptHtml).join(""):`<div class="card big"><div class="emoji">🧒</div><p class="sub">الولد الصالح ${esc(s.bn||"")} يختار من يأخذه معه…</p></div>`;
+  b=prs.length?`<div class="card big" style="padding:16px"><div class="emoji" style="font-size:44px">🧒</div></div>`+prs.map(promptHtml).join(""):(c?"":`<div class="card big"><div class="emoji">🧒</div><p class="sub">الولد الصالح ${esc(s.bn||"")} يختار من يأخذه معه…</p></div>`);
+  if(c&&!prs.length)return "";
  }else if(s.ph==="vres"){
+  if(c)return "";
   b=`<div class="card big">${resHtml(s.res)}</div><p class="sub">بانتظار الليلة التالية…</p>`;
  }else if(s.ph==="end"){
+  if(c)return "";
   const m=s.w==="mafia";
-  b=`<div class="card big"><div class="emoji">${m?"🕴️":"🎉"}</div><h1 class="${m?"mafia":"doc"}">${m?"فازت المافيا!":"فاز المواطنون!"}</h1></div><div class="card">${(s.fin||[]).map(p=>`<div class="row"><span class="lbl" style="${p.a?"":"opacity:.5"}">${esc(p.n)} ${p.a?"":"💀"}</span><b class="${ROLES[p.ro].c}">${ROLES[p.ro].e} ${ROLES[p.ro].n}</b></div>`).join("")}</div>`;
+  b=`<div class="card big"><div class="emoji">${m?"🕴️":"🎉"}</div><h1 class="${m?"mafia":"doc"}">${m?"فازت المافيا!":"فاز المواطنون!"}</h1></div><div class="card">${(s.fin||[]).map(p=>`<div class="row"><span class="lbl" style="${p.a?"":"opacity:.5"}">${esc(p.n)} ${p.a?"":(p.k?"🚪":"💀")}</span><b class="${ROLES[p.ro].c}">${ROLES[p.ro].e} ${ROLES[p.ro].n}</b></div>`).join("")}</div>`;
  }
- $.innerHTML=bar+me+b;
+ return bar+me+b;
 }
 function onMsg(m){if(M)hostMsg(m);else playerMsg(m)}
 function joinCode(){const c=(document.getElementById("jc").value||"").toUpperCase().replace(/[^A-Z0-9]/g,"");if(c.length>=3)playerJoin(c)}
