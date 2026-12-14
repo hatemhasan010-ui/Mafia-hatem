@@ -565,13 +565,14 @@ async function idbDel(k){try{const d=await idbOpen();await new Promise(res=>{con
 function playBlob(b){return new Promise(res=>{try{const a=new Audio(URL.createObjectURL(b));CUR=a;a.onended=a.onerror=()=>res();const p=a.play();if(p&&p.catch)p.catch(()=>res())}catch(e){res()}})}
 function ttsOne(t){return new Promise(res=>{try{const ss=window.speechSynthesis;if(!ss||!t)return res();const o=vget(),u=new SpeechSynthesisUtterance(t),vs=ss.getVoices()||[];u.lang="ar-SA";const v=vs.find(x=>x.voiceURI===o.voice)||vs.find(x=>/^ar/i.test(x.lang));if(v){u.voice=v;u.lang=v.lang}u.rate=o.rate;u.pitch=o.pitch;u.onend=u.onerror=()=>res();ss.speak(u);setTimeout(res,20000)}catch(e){res()}})}
 const AIV=["nova","shimmer","alloy","onyx","echo","fable","sage","ash","coral"];
-function aget(){let o={key:"",voice:"nova",on:false};try{Object.assign(o,JSON.parse(localStorage.getItem("mafia-ai")||"{}"))}catch(e){}return o}
+function aget(){let o={key:"",voice:"nova",on:false,prov:"openai",ekey:"",evoice:"NOpBlnGInO9m6vDvFkFC",emodel:"eleven_v4"};try{Object.assign(o,JSON.parse(localStorage.getItem("mafia-ai")||"{}"))}catch(e){}return o}
 function aset(k,v){const o=aget();o[k]=v;try{localStorage.setItem("mafia-ai",JSON.stringify(o))}catch(e){}if(M)hostRender()}
 const ACACHE={};let AIERR="";
 function aiGet(text){
- const o=aget();if(!o.on||!o.key||!text)return Promise.resolve(null);
- const ck=o.voice+"|"+text;if(ACACHE[ck])return ACACHE[ck];
- const p=fetch("https://api.openai.com/v1/audio/speech",{method:"POST",headers:{"Authorization":"Bearer "+o.key,"Content-Type":"application/json"},body:JSON.stringify({model:"gpt-4o-mini-tts",voice:o.voice,input:text,instructions:"تحدّث بالعربية الفصحى المبسّطة بصوت إنساني طبيعي ودافئ كراوٍ لعبة مافيا غامضة، بإيقاع هادئ وتوقفات قصيرة طبيعية.",response_format:"mp3"})}).then(async r=>{if(!r.ok){AIERR="خطأ "+r.status+(r.status===401?" (مفتاح غير صحيح)":r.status===429?" (الرصيد أو الحد)":"");delete ACACHE[ck];return null}AIERR="";return await r.blob()}).catch(e=>{AIERR="تعذّر الاتصال";delete ACACHE[ck];return null});
+ const o=aget(),el=o.prov==="eleven";if(!o.on||!(el?o.ekey:o.key)||!text)return Promise.resolve(null);
+ const ck=(el?"e"+o.evoice+o.emodel:o.voice)+"|"+text;if(ACACHE[ck])return ACACHE[ck];
+ const rq=el?fetch("https://api.elevenlabs.io/v1/text-to-speech/"+encodeURIComponent(o.evoice)+"?output_format=mp3_44100_128",{method:"POST",headers:{"xi-api-key":o.ekey,"Content-Type":"application/json"},body:JSON.stringify({text,model_id:o.emodel,language_code:"ar"})}):fetch("https://api.openai.com/v1/audio/speech",{method:"POST",headers:{"Authorization":"Bearer "+o.key,"Content-Type":"application/json"},body:JSON.stringify({model:"gpt-4o-mini-tts",voice:o.voice,input:text,instructions:"تحدّث بالعربية الفصحى المبسّطة بصوت إنساني طبيعي ودافئ كراوٍ لعبة مافيا غامضة، بإيقاع هادئ وتوقفات قصيرة طبيعية.",response_format:"mp3"})});
+ const p=rq.then(async r=>{if(!r.ok){AIERR="خطأ "+r.status+(r.status===401?" (مفتاح غير صحيح)":r.status===429?" (الرصيد أو الحد)":"");delete ACACHE[ck];return null}AIERR="";return await r.blob()}).catch(e=>{AIERR="تعذّر الاتصال";delete ACACHE[ck];return null});
  ACACHE[ck]=p;return p;
 }
 function playSeq(segs){
@@ -648,9 +649,9 @@ function vpanel(){
  <select class="nm" onchange="vset('voice',this.value)">${vs.length?vs.map(v=>`<option value="${esc(v.voiceURI)}" ${v.voiceURI===cur?"selected":""}>${esc(v.name)} (${esc(v.lang)})${/^ar/i.test(v.lang)?" ★":""}</option>`).join(""):`<option>لا توجد أصوات متاحة</option>`}</select>
  <div class="row"><span class="lbl">السرعة</span><input type="range" min="0.6" max="1.3" step="0.05" value="${o.rate}" oninput="vset('rate',this.value)" style="flex:1"></div>
  <div class="row"><span class="lbl">النبرة</span><input type="range" min="0.7" max="1.3" step="0.05" value="${o.pitch}" oninput="vset('pitch',this.value)" style="flex:1"></div>
- <div class="card" style="margin:10px 0;padding:12px"><div class="lbl" style="margin-bottom:6px">🧠 صوت ذكاء اصطناعي طبيعي<small>يحتاج مفتاح OpenAI خاص بك (يُحفظ على هذا الهاتف فقط). التكلفة قروش قليلة للعبة كاملة. بدونه تبقى الأصوات العادية.</small></div>
- <input class="nm" type="password" placeholder="sk-..." value="${esc(aget().key)}" onchange="aset('key',this.value.trim())" style="direction:ltr">
- <select class="nm" onchange="aset('voice',this.value)">${AIV.map(v=>`<option ${aget().voice===v?"selected":""}>${v}</option>`).join("")}</select>
+ <div class="card" style="margin:10px 0;padding:12px"><div class="lbl" style="margin-bottom:6px">🧠 صوت ذكاء اصطناعي طبيعي<small>يحتاج مفتاحاً خاصاً بك (يُحفظ على هذا الهاتف فقط). بدونه تبقى الأصوات العادية.</small></div>
+ <select class="nm" onchange="aset('prov',this.value)"><option value="openai" ${aget().prov!=="eleven"?"selected":""}>OpenAI</option><option value="eleven" ${aget().prov==="eleven"?"selected":""}>ElevenLabs</option></select>
+ ${aget().prov==="eleven"?`<input class="nm" type="password" placeholder="مفتاح ElevenLabs" value="${esc(aget().ekey)}" onchange="aset('ekey',this.value.trim())" style="direction:ltr"><input class="nm" placeholder="Voice ID" value="${esc(aget().evoice)}" onchange="aset('evoice',this.value.trim())" style="direction:ltr"><input class="nm" placeholder="Model" value="${esc(aget().emodel)}" onchange="aset('emodel',this.value.trim())" style="direction:ltr"><div class="hint">إن لم يعمل الموديل جرّب eleven_multilingual_v2 للعربية.</div>`:`<input class="nm" type="password" placeholder="sk-..." value="${esc(aget().key)}" onchange="aset('key',this.value.trim())" style="direction:ltr"><select class="nm" onchange="aset('voice',this.value)">${AIV.map(v=>`<option ${aget().voice===v?"selected":""}>${v}</option>`).join("")}</select>`}
  <button class="btn ${aget().on?"":"sec"}" style="margin-top:6px" onclick="aset('on',${!aget().on})">${aget().on?"✅ الصوت الذكي مفعّل (اضغط للإيقاف)":"تفعيل الصوت الذكي"}</button>${AIERR?`<div class="hint">آخر خطأ: ${esc(AIERR)}. تم الرجوع لصوت الهاتف.</div>`:""}</div>
  <button class="btn sec" onclick="playSeq([{clip:'morning'},{tts:'فلان'},{clip:'killed'},{clip:'r_godfather'},{clip:'discuss'}])">▶ جرّب الصوت</button><button class="btn sec" onclick="toggleRopen()">🎙️ ${M.ropen?"إخفاء":"سجّل صوتك أنت"}</button></div>${M.ropen?rpanel():""}`;
 }
