@@ -240,7 +240,7 @@ async function hostNew(){
  setBody("");$.innerHTML=`<div class="card big"><p class="sub">جارٍ الاتصال…</p></div>`;
  const code=Math.random().toString(36).slice(2,6).toUpperCase();
  if(!await room(code))return noRoom();
- M={code,ph:"lobby",lobby:[],pl:[],round:0,acts:{},ann:null,res:null,det:{},cfg:{},manual:false,w:null,silenced:null,mayor:null,pend:null,after:null,me:null,hname:"",kc:null,ban:{},voice:false,seeAll:false,spk:null};
+ M={code,ph:"lobby",lobby:[],pl:[],round:0,acts:{},ann:null,res:null,det:{},cfg:{},manual:false,w:null,silenced:null,mayor:null,pend:null,after:null,me:null,hname:"",kc:null,ban:{},voice:false,seeAll:false,spk:null,flash:null};
  try{M.voice=localStorage.getItem("mafia-voice")==="1"}catch(e){}
  try{M.hname=localStorage.getItem("mafia-name")||""}catch(e){}
  autoM();hostRender();clearInterval(syncT);
@@ -269,21 +269,26 @@ function toggleHost(){
 }
 function doKick(id){
  M.kc=null;if(M.me&&id===M.me.id)return;
- if(M.ph==="lobby"){M.lobby=M.lobby.filter(p=>p.id!==id);M.ban[id]=1;send({t:"kicked",c:M.code,id});autoM();send(pub());hostRender();return}
- const p=M.pl.find(q=>q.id===id);if(!p||!p.alive)return;
- p.alive=false;p.kicked=true;M.ban[id]=1;send({t:"kicked",c:M.code,id});
+ M.lobby=M.lobby.filter(p=>p.id!==id);M.ban[id]=1;send({t:"kicked",c:M.code,id});autoM();send(pub());hostRender();
+}
+function doOut(id,how){
+ M.kc=null;const p=M.pl.find(q=>q.id===id);
+ if(!p||!p.alive||(M.me&&id===M.me.id)||M.ph==="end"||M.ph==="lobby")return;
+ p.alive=false;p.how=how;
  Object.keys(M.acts).forEach(k=>{if(k.indexOf(id+":")===0)delete M.acts[k]});
- if(M.ph==="boy"&&M.pend&&M.pend.id===id){M.pend=null;M.acts={};goNext(M.after);return}
+ M.flash={n:p.name,ro:p.role,how};
+ if(M.voice)say((how==="kill"?"تم قتل ":"تم إقصاء ")+p.name+"، وكان "+ROLES[p.role].n+".");
  const w=mwin();
- if(w&&M.ph!=="end"){M.w=w;M.ph="end";M.pend=null;pushAll();hostRender();return}
- if((M.ph==="night"||M.ph==="day")&&allDone()){if(M.ph==="night")resolveNight();else resolveVote();return}
+ if(w){M.w=w;M.ph="end";M.pend=null;pushAll();hostRender();return}
+ if(p.role==="boy"&&M.ph!=="boy"){M.pend={id:p.id,n:p.name,from:"x"};M.after=M.ph;M.ph="boy";pushAll();hostRender();return}
+ if((M.ph==="night"||M.ph==="day")&&allDone()){const f=M.flash;if(M.ph==="night")resolveNight();else resolveVote();M.flash=f;hostRender();return}
  pushAll();hostRender();
 }
 function aliveM(){return M.pl.filter(p=>p.alive)}
 function nm(id){const p=M.pl.find(q=>q.id===id);return p?p.name:null}
 function pub(){
  const o={t:"state",c:M.code,ph:M.ph,r:M.round,pl:M.pl.map(p=>({id:p.id,n:p.name,a:p.alive,k:!!p.kicked})),lob:M.lobby.map(p=>({id:p.id,n:p.name})),ann:M.ann,res:M.res,w:M.w,sil:M.silenced?nm(M.silenced):null,my:M.mayor?nm(M.mayor):null,bn:M.pend?M.pend.n:null};
- if(M.ph==="end")o.fin=M.pl.map(p=>({n:p.name,a:p.alive,k:!!p.kicked,ro:p.role}));
+ if(M.ph==="end")o.fin=M.pl.map(p=>({n:p.name,a:p.alive,h:p.how||"",ro:p.role}));
  return o;
 }
 function prompts(p){
@@ -351,14 +356,15 @@ function hostStart(){
 }
 function startNightM(first){
  if(!first)M.round++;
- M.ph="night";M.acts={};M.det={};M.ann=null;M.res=null;M.silenced=null;pushAll();hostRender();
+ M.ph="night";M.acts={};M.det={};M.ann=null;M.res=null;M.silenced=null;M.flash=null;pushAll();hostRender();
 }
-function goNext(after){
+function goNext(after,keep){
  if(M.pend){M.ph="boy";M.after=after}
- else{const w=mwin();if(w){M.w=w;M.ph="end"}else{M.ph=after;M.acts={}}}
+ else{const w=mwin();if(w){M.w=w;M.ph="end"}else{M.ph=after;if(!keep)M.acts={}}}
  pushAll();hostRender();
 }
 function resolveNight(){
+ M.flash=null;
  const al=aliveM(),A=(p,s)=>M.acts[p.id+":"+s];
  let kill=null;const gf=al.find(p=>p.role==="godfather");
  if(gf){const v=A(gf,"kill");if(v!==undefined)kill=v}
@@ -369,8 +375,8 @@ function resolveNight(){
  const sn=al.find(p=>p.role==="sniper");let shot=null;
  if(sn){const v=A(sn,"shoot");if(v!==undefined&&v!=="-"){shot=v;sn.bullet=false}}
  const deaths=[];let saved=false;
- const hit=(id,w)=>{if(!id)return null;const v=M.pl.find(p=>p.id===id);if(!v||!v.alive)return null;if(id===save){saved=true;return null}v.alive=false;deaths.push({id:v.id,n:v.name,ro:v.role,w});return v};
- M.pl.forEach(p=>{if(p.alive&&p.doom&&p.doom===M.round){p.alive=false;deaths.push({id:p.id,n:p.name,ro:p.role,w:"x"})}});
+ const hit=(id,w)=>{if(!id)return null;const v=M.pl.find(p=>p.id===id);if(!v||!v.alive)return null;if(id===save){saved=true;return null}v.alive=false;v.how="kill";deaths.push({id:v.id,n:v.name,ro:v.role,w});return v};
+ M.pl.forEach(p=>{if(p.alive&&p.doom&&p.doom===M.round){p.alive=false;p.how="kill";deaths.push({id:p.id,n:p.name,ro:p.role,w:"x"})}});
  hit(kill,"k");
  const v2=hit(shot,"s");
  if(v2&&!isM(v2.role)&&sn)sn.doom=M.round+1;
@@ -381,10 +387,11 @@ function resolveNight(){
  goNext("day");
 }
 function resolveVote(){
+ M.flash=null;
  const t={};aliveM().forEach(p=>{const v=M.acts[p.id+":vote"];if(v!==undefined&&aliveM().some(x=>x.id===v))t[v]=(t[v]||0)+(M.mayor===p.id?3:1)});
  const arr=Object.keys(t).map(k=>({id:k,c:t[k]})).sort((a,b)=>b.c-a.c);
  let el=null;
- if(arr.length&&(arr.length===1||arr[0].c>arr[1].c)){el=M.pl.find(p=>p.id===arr[0].id);el.alive=false}
+ if(arr.length&&(arr.length===1||arr[0].c>arr[1].c)){el=M.pl.find(p=>p.id===arr[0].id);el.alive=false;el.how="elim"}
  M.res={el:el?{n:el.name,ro:el.role}:null,tally:arr.map(x=>({n:nm(x.id),c:x.c})),boy:null};
  M.acts={};
  M.pend=el&&el.role==="boy"?{id:el.id,n:el.name,from:"res"}:null;
@@ -392,14 +399,15 @@ function resolveVote(){
 }
 function resolveBoy(tg){
  const v=tg?M.pl.find(p=>p.id===tg):null,pd=M.pend;
- if(v&&v.alive){v.alive=false;const o={n:pd.n,t:{n:v.name,ro:v.role}};if(pd.from==="ann")M.ann.boy=o;else M.res.boy=o}
- M.pend=null;M.acts={};goNext(M.after);
+ const keep=pd.from==="x";
+ if(v&&v.alive){v.alive=false;v.how="elim";const o={n:pd.n,t:{n:v.name,ro:v.role}};if(pd.from==="ann")M.ann.boy=o;else if(pd.from==="res")M.res.boy=o;else M.flash={n:v.name,ro:v.role,how:"elim",by:pd.n}}
+ M.pend=null;if(!keep)M.acts={};goNext(M.after,keep);
 }
 function hostAgain(){M.ph="lobby";M.pl=[];M.w=null;M.ann=null;M.res=null;M.round=0;M.silenced=null;M.mayor=null;send(pub());hostRender()}
 function hostStatus(){return `<div class="card">${M.pl.map(p=>{
  const me=M.me&&M.me.id===p.id;let act="";
- if(p.alive&&!me)act=M.kc===p.id?`<span style="display:flex;gap:6px"><button class="kb" onclick="doKick('${p.id}')">تأكيد الطرد</button><button class="kb g" onclick="noKick()">إلغاء</button></span>`:`<button class="kb g" onclick="askKick('${p.id}')">🚪 طرد</button>`;
- return `<div class="row"><span class="lbl" style="${p.alive?"":"opacity:.5"}">${esc(p.name)}${me?" (أنت)":""} ${p.alive?"":(p.kicked?"🚪":"💀")}${M.silenced===p.id?" 🤐":""}${M.mayor===p.id?" 🎖️":""}${M.seeAll&&!M.me?` <small style="display:inline;color:var(--mu)">— ${ROLES[p.role].e} ${ROLES[p.role].n}</small>`:""}</span>${act}</div>`}).join("")}</div>`}
+ if(p.alive&&!me)act=M.kc===p.id?`<span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><button class="kb" onclick="doOut('${p.id}','elim')">⚖️ إقصاء</button><button class="kb" onclick="doOut('${p.id}','kill')">🔪 قتل</button><button class="kb g" onclick="noKick()">إلغاء</button></span>`:`<button class="kb g" onclick="askKick('${p.id}')">⋯ خيارات</button>`;
+ return `<div class="row"><span class="lbl" style="${p.alive?"":"opacity:.5"}">${esc(p.name)}${me?" (أنت)":""} ${p.alive?"":" 💀 <small style=\"display:inline;color:var(--ac)\">"+(p.how==="kill"?"🔪 قتل":"⚖️ إقصاء")+" · "+ROLES[p.role].e+" "+ROLES[p.role].n+"</small>"}${M.silenced===p.id?" 🤐":""}${M.mayor===p.id?" 🎖️":""}${M.seeAll&&!M.me&&p.alive?` <small style="display:inline;color:var(--mu)">— ${ROLES[p.role].e} ${ROLES[p.role].n}</small>`:""}</span>${act}</div>`}).join("")}</div>`}
 function hostRender(){
  if(!M)return;
  hostPlayerSync();
@@ -434,8 +442,11 @@ function hostRender(){
   $.innerHTML=`${head}<div class="card big">${resHtml(r)}</div><div class="card">${r.tally.map(x=>`<div class="row"><span class="lbl">${esc(x.n)}</span><b>${x.c}</b></div>`).join("")||`<p class="sub">لا أصوات</p>`}</div><button class="btn" onclick="startNightM(false)">الليلة التالية 🌙</button>`;
  }else if(M.ph==="end"){
   const m=M.w==="mafia";setBody(m?"":"day");
-  $.innerHTML=`${head}<div class="card big"><div class="emoji">${m?"🕴️":"🎉"}</div><h1 class="${m?"mafia":"doc"}">${m?"فازت المافيا!":"فاز المواطنون!"}</h1></div><div class="card">${M.pl.map(p=>`<div class="row"><span class="lbl" style="${p.alive?"":"opacity:.5"}">${esc(p.name)} ${p.alive?"":(p.kicked?"🚪":"💀")}</span><b class="${ROLES[p.role].c}">${ROLES[p.role].e} ${ROLES[p.role].n}</b></div>`).join("")}</div><button class="btn" onclick="hostAgain()">جولة جديدة بنفس اللاعبين 🔄</button><button class="btn sec" onclick="home()">خروج</button>`;
+  $.innerHTML=`${head}<div class="card big"><div class="emoji">${m?"🕴️":"🎉"}</div><h1 class="${m?"mafia":"doc"}">${m?"فازت المافيا!":"فاز المواطنون!"}</h1></div><div class="card">${M.pl.map(p=>`<div class="row"><span class="lbl" style="${p.alive?"":"opacity:.5"}">${esc(p.name)} ${p.alive?"":(p.how==="elim"?"⚖️ إقصاء":"🔪 قتل")}</span><b class="${ROLES[p.role].c}">${ROLES[p.role].e} ${ROLES[p.role].n}</b></div>`).join("")}</div><button class="btn" onclick="hostAgain()">جولة جديدة بنفس اللاعبين 🔄</button><button class="btn sec" onclick="home()">خروج</button>`;
  }
+
+ if(M.flash&&M.ph!=="lobby"){const f=M.flash,r=ROLES[f.ro];
+  $.insertAdjacentHTML("afterbegin",`<div class="card big" style="border:2px solid var(--ac);padding:14px"><h2 style="margin:0">${f.how==="kill"?"🔪 تم قتل":"⚖️ تم إقصاء"} ${esc(f.n)}</h2>${f.by?`<p class="sub" style="margin:4px 0">بواسطة الولد الصالح ${esc(f.by)}</p>`:""}<div class="res ${r.c}">${r.e} كان ${r.n}</div>${cimg(f.ro,220)}<button class="btn" onclick="M.flash=null;hostRender()">حسناً</button></div>`)}
  if(M.me&&P&&P.pv&&["reveal","night","day","boy"].includes(M.ph)){
   const h=pView(true);
   if(h)$.insertAdjacentHTML("afterbegin",`<div style="border:2px solid var(--ac);border-radius:16px;padding:10px;margin-bottom:12px"><div class="sub" style="margin:0 0 8px">👤 لاعبك: ${esc(M.me.name)}</div>${h}</div>`);
@@ -580,7 +591,7 @@ function pView(c){
  }else if(s.ph==="end"){
   if(c)return "";
   const m=s.w==="mafia";
-  b=`<div class="card big"><div class="emoji">${m?"🕴️":"🎉"}</div><h1 class="${m?"mafia":"doc"}">${m?"فازت المافيا!":"فاز المواطنون!"}</h1></div><div class="card">${(s.fin||[]).map(p=>`<div class="row"><span class="lbl" style="${p.a?"":"opacity:.5"}">${esc(p.n)} ${p.a?"":(p.k?"🚪":"💀")}</span><b class="${ROLES[p.ro].c}">${ROLES[p.ro].e} ${ROLES[p.ro].n}</b></div>`).join("")}</div>`;
+  b=`<div class="card big"><div class="emoji">${m?"🕴️":"🎉"}</div><h1 class="${m?"mafia":"doc"}">${m?"فازت المافيا!":"فاز المواطنون!"}</h1></div><div class="card">${(s.fin||[]).map(p=>`<div class="row"><span class="lbl" style="${p.a?"":"opacity:.5"}">${esc(p.n)} ${p.a?"":(p.h==="elim"?"⚖️ إقصاء":"🔪 قتل")}</span><b class="${ROLES[p.ro].c}">${ROLES[p.ro].e} ${ROLES[p.ro].n}</b></div>`).join("")}</div>`;
  }
  return bar+me+b;
 }
