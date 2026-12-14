@@ -199,21 +199,35 @@ const cimg=(r,w)=>ROLES[r]&&ROLES[r].img?`<img class="cardimg" src="${CARDS[r]}"
 const LROWS=[["godfather","🔫 شيخ المافيا"],["silencer","🤐 مافيا التسكيت"],["mafia","🕴️ مافيا"],["medic","🚑 إسعاف الصالحين"],["elder","🔮 شيخ الصالحين"],["mayor","🎖️ عمدة الصالحين"],["sniper","🎯 قناص الصالحين"],["boy","🧒 الولد الصالح"]];
 const WHY={k:"قُنص أثناء الليل",s:"أصابته طلقة القناص",x:"خرج بعد خطأ القناص"};
 const DBG={post:"-",es:"-",got:0};
-let R=null,M=null,P=null,syncT=null,ES=null,TP="";
+let R=null,M=null,P=null,syncT=null;
 const RELAY="https://ntfy.sh/";
 function topicOf(c){return "mfa-"+String(c).toLowerCase()+"-q8z"}
+const BROKERS=["wss://broker.emqx.io:8084/mqtt","wss://broker.hivemq.com:8884/mqtt"];
+const LIBS=["https://cdn.jsdelivr.net/npm/mqtt@4.3.7/dist/mqtt.min.js","https://cdnjs.cloudflare.com/ajax/libs/mqtt/4.3.7/mqtt.min.js"];
+let CLS=[],PEND=[],TOPIC="";
+function loadLib(i){return new Promise(res=>{if(window.mqtt)return res(true);if(i>=LIBS.length)return res(false);const sc=document.createElement("script");sc.src=LIBS[i];sc.onload=()=>res(!!window.mqtt);sc.onerror=()=>loadLib(i+1).then(res);document.head.appendChild(sc)})}
+function conN(){return CLS.filter(c=>c.connected).length}
+function flush(){if(!conN())return;const q=PEND;PEND=[];q.forEach(t=>pubRaw(t))}
+function pubRaw(t){let ok=0;CLS.forEach(c=>{if(c.connected){try{c.publish(TOPIC,t,{qos:0});ok++}catch(e){}}});DBG.post=ok?"ok×"+ok:"فشل";return ok}
 async function room(code){
- TP=RELAY+topicOf(code);
- if(ES){try{ES.close()}catch(e){}ES=null}
- try{
-  ES=new EventSource(TP+"/sse?since="+(Math.floor(Date.now()/1000)-3));
-  ES.onopen=()=>{DBG.es="متصل"};ES.onerror=()=>{DBG.es="خطأ/إعادة اتصال"};
-  ES.onmessage=ev=>{DBG.got++;try{const o=JSON.parse(ev.data);if(o.event!=="message")return;feed(JSON.parse(o.message))}catch(e){}};
- }catch(e){return null}
+ TOPIC="mfa/"+String(code).toLowerCase()+"/q8z";
+ CLS.forEach(c=>{try{c.end(true)}catch(e){}});CLS=[];PEND=[];DBG.es="تحميل…";DBG.got=0;
+ if(!await loadLib(0)){DBG.es="تعذّر تحميل مكتبة الاتصال";return null}
+ DBG.es="جارٍ الاتصال…";
+ BROKERS.forEach(u=>{
+  try{
+   const c=mqtt.connect(u,{clientId:"mfa"+Math.random().toString(36).slice(2,10),clean:true,reconnectPeriod:3000,connectTimeout:8000,keepalive:30});
+   c.on("connect",()=>{c.subscribe(TOPIC,{qos:0},()=>{DBG.es="متصل ("+conN()+")";flush()})});
+   c.on("close",()=>{DBG.es=conN()?"متصل ("+conN()+")":"غير متصل"});
+   c.on("error",e=>{DBG.last=String(e&&e.message||e)});
+   c.on("message",(tp,pl)=>{DBG.got++;try{feed(JSON.parse(pl.toString()))}catch(e){}});
+   CLS.push(c);
+  }catch(e){}
+ });
  R=true;return R;
 }
 function feed(m){if(!m)return;if(m.t==="batch"){(m.l||[]).forEach(feed);return}if(m.t)onMsg(m)}
-function post(o){try{fetch(TP,{method:"POST",body:JSON.stringify(o)}).then(r=>{DBG.post=r.status}).catch(e=>{DBG.post="فشل: "+(e&&e.message||e)})}catch(e){}}
+function post(o){const t=JSON.stringify(o);if(!pubRaw(t)){PEND.push(t);if(PEND.length>40)PEND.shift()}}
 const bl=o=>new TextEncoder().encode(JSON.stringify(o)).length+2;
 function sendMany(a){let cur=[],len=0;a.forEach(m=>{const l=bl(m);if(len+l>3400&&cur.length){post({t:"batch",l:cur});cur=[];len=0}cur.push(m);len+=l});if(cur.length)post({t:"batch",l:cur})}
 function send(m){post(m)}
