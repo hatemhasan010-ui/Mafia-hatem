@@ -286,8 +286,9 @@ function doOut(id,how){
 }
 function aliveM(){return M.pl.filter(p=>p.alive)}
 function nm(id){const p=M.pl.find(q=>q.id===id);return p?p.name:null}
+let SEQ=Date.now();
 function pub(){
- const o={t:"state",c:M.code,ph:M.ph,r:M.round,pl:M.pl.map(p=>({id:p.id,n:p.name,a:p.alive,k:!!p.kicked})),lob:M.lobby.map(p=>({id:p.id,n:p.name})),ann:M.ann,res:M.res,w:M.w,sil:M.silenced?nm(M.silenced):null,my:M.mayor?nm(M.mayor):null,bn:M.pend?M.pend.n:null};
+ const o={n:++SEQ,t:"state",c:M.code,ph:M.ph,r:M.round,pl:M.pl.map(p=>({id:p.id,n:p.name,a:p.alive,k:!!p.kicked})),lob:M.lobby.map(p=>({id:p.id,n:p.name})),ann:M.ann,res:M.res,w:M.w,sil:M.silenced?nm(M.silenced):null,my:M.mayor?nm(M.mayor):null,bn:M.pend?M.pend.n:null};
  if(M.ph==="end")o.fin=M.pl.map(p=>({n:p.name,a:p.alive,h:p.how||"",ro:p.role}));
  return o;
 }
@@ -310,7 +311,7 @@ function prompts(p){
 }
 function privFor(p){
  const pr=prompts(p).map(x=>({s:x.s,tx:x.tx,opts:x.opts.map(q=>({id:q.id,n:q.n||q.name})),done:M.acts[p.id+":"+x.s]!==undefined}));
- return{t:"priv",c:M.code,id:p.id,ro:p.role,al:p.alive,mates:isM(p.role)?M.pl.filter(q=>isM(q.role)&&q.id!==p.id).map(q=>q.name+" ("+ROLES[q.role].n+")"):[],pr,dr:M.det[p.id]||null,sl:M.silenced===p.id,my:M.mayor===p.id,bl:p.role==="sniper"?!!p.bullet:null};
+ return{n:++SEQ,t:"priv",c:M.code,id:p.id,ro:p.role,al:p.alive,mates:isM(p.role)?M.pl.filter(q=>isM(q.role)&&q.id!==p.id).map(q=>q.name+" ("+ROLES[q.role].n+")"):[],pr,dr:M.det[p.id]||null,sl:M.silenced===p.id,my:M.mayor===p.id,bl:p.role==="sniper"?!!p.bullet:null};
 }
 function pushAll(){sendMany([pub()].concat(M.pl.map(privFor)))}
 function pushOne(id){const p=M.pl.find(q=>q.id===id);sendMany(p?[pub(),privFor(p)]:[pub()])}
@@ -576,8 +577,8 @@ async function doJoin(){
 function playerMsg(m){
  if(!P||!P.joined||m.c!==P.c)return;
  if(m.t==="kicked"){if(m.id===P.id){P.kicked=true;P.joined=false;clearInterval(syncT);pRender()}return}
- if(m.t==="state")P.st=m;
- else if(m.t==="priv"&&m.id===P.id)P.pv=m;
+ if(m.t==="state"){if(m.n&&P.sn&&m.n<=P.sn)return;P.sn=m.n||0;P.st=m;if(m.ph==="lobby"||m.ph==="reveal"){P.show=false;P.pv=null}}
+ else if(m.t==="priv"&&m.id===P.id){if(m.n&&P.vn&&m.n<=P.vn)return;P.vn=m.n||0;P.pv=m}
  else if(m.t==="closed"&&m.id===P.id)P.closed=true;
  else return;
  pKey();
@@ -587,7 +588,9 @@ function pickP(s,id){if(P.sent[s])return;P.sel[s]=id;pRender()}
 function pKey(){const s=P.st,k=s?s.ph+"-"+s.r:"";if(k!==P.key){P.key=k;P.sel={};P.sent={}}}
 function sendAct(s){if(!P.sel[s]||P.sent[s])return;P.sent[s]=true;const m={t:"act",c:P.c,id:P.id,s,tg:P.sel[s]};if(M)hostMsg(m);else send(m);pRender()}
 function sendReveal(){const m={t:"reveal",c:P.c,id:P.id};if(M)hostMsg(m);else send(m)}
-function togShow(){P.show=!P.show;pRender()}
+function showOn(){if(P&&!P.show){P.show=true;pRender()}}
+function showOff(){if(P&&P.show){P.show=false;pRender()}}
+document.addEventListener("pointerup",showOff);document.addEventListener("pointercancel",showOff);document.addEventListener("contextmenu",e=>{if(e.target.closest&&e.target.closest(".hold"))e.preventDefault()});
 function promptHtml(x){
  const d=x.done||P.sent[x.s],sel=P.sel[x.s];
  return `<div class="card" style="padding:12px"><h2 style="margin:0 0 10px;font-size:17px">${esc(x.tx)}</h2>${x.opts.map(o=>`<button class="pl ${sel===o.id?"sel":""}" ${d?"disabled":""} onclick="pickP('${x.s}','${o.id}')">${esc(o.n)}</button>`).join("")}<button class="btn" style="margin-top:2px" ${(!sel||d)?"disabled":""} onclick="sendAct('${x.s}')">${d?"تم ✓":"تأكيد"}</button></div>`;
@@ -614,7 +617,7 @@ function pView(c){
  if(s.ph==="reveal"){
   return bar+`<div class="card big" style="padding:14px"><p class="sub" style="margin:0 0 4px">كرتك السري</p>${cimg(v.ro)}${v.mates.length?`<p class="sub mafia">شركاؤك: ${v.mates.map(esc).join("، ")}</p>`:""}</div>`+(c?"":`<p class="sub">خبّئ شاشتك. الراوي سيبدأ الليل قريباً.</p>`);
  }
- const me=`<button class="pl" onclick="togShow()"><span>${P.show?`${r.e} <b class="${r.c}">${r.n}</b>`:"👁️ المس لإظهار كرتك"}</span><span class="t">${esc(P.name)}</span></button>${P.show?cimg(v.ro,260)+(v.mates.length?`<p class="sub mafia">شركاؤك: ${v.mates.map(esc).join("، ")}</p>`:""):""}`;
+ const me=`<button class="pl hold" style="-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:manipulation" onpointerdown="showOn()"><span>${P.show?`${r.e} <b class="${r.c}">${r.n}</b>`:"👁️ اضغط مطوّلاً لإظهار كرتك"}</span><span class="t">${esc(P.name)}</span></button>${P.show?cimg(v.ro,260)+(v.mates.length?`<p class="sub mafia">شركاؤك: ${v.mates.map(esc).join("، ")}</p>`:""):""}`;
  let b="";
  const prs=v.pr||[];
  if(s.ph==="night"){
