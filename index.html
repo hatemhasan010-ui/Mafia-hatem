@@ -253,8 +253,7 @@ async function hostNew(){
  let okr=false;try{okr=await room(code)}catch(e){DBG.last=String(e&&e.message||e)}
  if(!okr){$.innerHTML=`<div class="card big"><div class="emoji">📡</div><p class="sub">تعذّر تحميل مكتبة الاتصال. تأكد من الإنترنت ثم أعد المحاولة.<br><small style="opacity:.7">${esc(DBG.es||"")} ${esc(DBG.last||"")}</small></p></div><button class="btn" onclick="hostNew()">إعادة المحاولة</button><button class="btn sec" onclick="home()">رجوع</button>`;return}
  M={code,ph:"lobby",lobby:[],pl:[],round:0,acts:{},ann:null,res:null,det:{},cfg:{},manual:false,w:null,silenced:null,mayor:null,pend:null,after:null,me:null,hname:"",kc:null,ban:{},voice:false,seeAll:false,spk:null,flash:null,vopen:false,ropen:false,recErr:""};
- try{M.voice=localStorage.getItem("mafia-voice")==="1"}catch(e){}
- try{M.hname=localStorage.getItem("mafia-name")||""}catch(e){}
+  try{M.hname=localStorage.getItem("mafia-name")||""}catch(e){}
  autoM();hostRender();clearInterval(syncT);
 }
 function csum(){return Object.values(M.cfg).reduce((a,b)=>a+b,0)}
@@ -367,8 +366,7 @@ function localNew(){
  setBody("");bgv(false);clearInterval(syncT);G=null;P=null;
  M={code:"LOCAL",local:true,ph:"lobby",lobby:[],pl:[],round:0,acts:{},ann:null,res:null,det:{},cfg:{},manual:false,w:null,silenced:null,mayor:null,pend:null,after:null,me:null,hname:"",kc:null,ban:{},voice:false,seeAll:false,spk:null,flash:null,vopen:false,ropen:false,recErr:"",L:null};
  try{JSON.parse(localStorage.getItem("mafia-lnames")||"[]").slice(0,20).forEach(n=>{n=clean(n);if(n)M.lobby.push({id:"l"+(LID++),name:n})})}catch(e){}
- try{M.voice=localStorage.getItem("mafia-voice")==="1"}catch(e){}
- autoM();hostRender();
+  autoM();hostRender();
 }
 function ladd(){const el=document.getElementById("ln");if(!el)return;const n=clean(el.value);if(!n||M.lobby.length>=20)return;M.lobby.push({id:"l"+(LID++),name:n});autoM();hostRender();const e2=document.getElementById("ln");if(e2)e2.focus()}
 function ldel(id){M.lobby=M.lobby.filter(p=>p.id!==id);autoM();hostRender()}
@@ -386,7 +384,7 @@ function lcommit(){
  pr.forEach(x=>{if(M.L&&M.L.key===key&&M.ph===key.split("|")[0]&&pend[x.s]!==undefined)hostMsg({t:"act",c:M.code,id:p.id,s:x.s,tg:pend[x.s]})});
  hostRender();
 }
-function lhead(){return `<div class="bar"><span class="pill">📱 جوال واحد</span>${M.round?`<span class="pill">الجولة ${M.round}</span>`:""}<button class="pill" style="border:0;cursor:pointer;font:inherit" onclick="toggleVoice()">${M.voice?"🔊":"🔇"} الراوي</button><button class="pill" style="border:0;cursor:pointer;font:inherit" onclick="toggleVopen()">⚙️</button></div>${M.vopen?vpanel():""}`}
+function lhead(){return `<div class="bar"><span class="pill">📱 جوال واحد</span>${M.round?`<span class="pill">الجولة ${M.round}</span>`:""}</div>`}
 function lask(p,head,extra){return `${head}<div class="card big"><div class="emoji">📱</div><h2>هل أنت ${esc(p.name)}؟</h2><p class="sub">إن لم تكن ${esc(p.name)}، مرّر الهاتف إليه.${extra||""}</p></div><button class="btn" onclick="lyes()">نعم، أنا ${esc(p.name)}</button>`}
 function lprompts(p){
  const pr=prompts(p),L=M.L;let h="",ok=true;
@@ -604,7 +602,7 @@ function narrSegs(){
  return [];
 }
 function narrate(){
- if(!M||!M.voice||M.ph==="lobby")return;
+ if(!M||!M.voice||M.ph==="lobby")return;if(typeof hasAr==="undefined")return;
  const k=M.ph+"|"+M.round+"|"+(M.ph==="day"?JSON.stringify(M.ann):M.ph==="vres"?JSON.stringify(M.res):M.ph==="boy"&&M.pend?M.pend.id:"");
  if(k===M.spk)return;M.spk=k;const sg=narrSegs();if(sg.length)playSeq(sg);
 }
@@ -627,7 +625,7 @@ function vpanel(){
  <button class="btn sec" style="margin-top:8px" onclick="playSeq([{clip:'morning'},{tts:'فلان'},{clip:'killed'},{clip:'r_godfather'},{clip:'discuss'}])">▶ جرّب الصوت</button></div>`;
 }
 function ctl(){
- return `<div class="bar" style="gap:6px"><button class="kb ${M.voice?"":"g"}" onclick="toggleVoice()">🔊 الراوي بالصوت: ${M.voice?"يعمل":"متوقف"}</button>${M.voice?`<button class="kb g" onclick="toggleVopen()">⚙️ الصوت</button>`:""}${M.me?"":`<button class="kb ${M.seeAll?"":"g"}" onclick="toggleSee()">🎙️ أنا الراوي: ${M.seeAll?"أرى الأدوار":"مخفي"}</button>`}</div>${M.voice&&M.vopen?vpanel():""}${M.voice&&!hasAr()?`<div class="hint">⚠️ ما لقيت صوتاً عربياً على هاتفك. ثبّت صوتاً عربياً من إعدادات تحويل النص إلى كلام (Text-to-speech) بالهاتف.</div>`:""}`;
+ return `<div class="bar" style="gap:6px">${M.me?"":`<button class="kb ${M.seeAll?"":"g"}" onclick="toggleSee()">🎙️ أنا الراوي: ${M.seeAll?"أرى الأدوار":"مخفي"}</button>`}</div>`;
 }
 function actsLog(){
  const L={kill:"🔫 قنص",silence:"🤐 تسكيت",save:"🚑 علاج",inspect:"🔮 تحقيق",shoot:"🎯 طلقة",vote:"🗳️ صوّت",boy:"🧒 اختار"};
