@@ -240,7 +240,7 @@ async function hostNew(){
  setBody("");$.innerHTML=`<div class="card big"><p class="sub">جارٍ الاتصال…</p></div>`;
  const code=Math.random().toString(36).slice(2,6).toUpperCase();
  if(!await room(code))return noRoom();
- M={code,ph:"lobby",lobby:[],pl:[],round:0,acts:{},ann:null,res:null,det:{},cfg:{},manual:false,w:null,silenced:null,mayor:null,pend:null,after:null,me:null,hname:"",kc:null,ban:{},voice:false,seeAll:false,spk:null,flash:null,vopen:false};
+ M={code,ph:"lobby",lobby:[],pl:[],round:0,acts:{},ann:null,res:null,det:{},cfg:{},manual:false,w:null,silenced:null,mayor:null,pend:null,after:null,me:null,hname:"",kc:null,ban:{},voice:false,seeAll:false,spk:null,flash:null,vopen:false,ropen:false,recErr:""};
  try{M.voice=localStorage.getItem("mafia-voice")==="1"}catch(e){}
  try{M.hname=localStorage.getItem("mafia-name")||""}catch(e){}
  autoM();hostRender();clearInterval(syncT);
@@ -277,7 +277,7 @@ function doOut(id,how){
  p.alive=false;p.how=how;
  Object.keys(M.acts).forEach(k=>{if(k.indexOf(id+":")===0)delete M.acts[k]});
  M.flash={n:p.name,ro:p.role,how};
- if(M.voice)say((how==="kill"?"تم قتل ":"تم إقصاء ")+p.name+"، وكان "+ROLES[p.role].n+".");
+ if(M.voice)playSeq([{clip:how==="kill"?"outkilled":"outelim"},{tts:p.name},{clip:"was"},{clip:"r_"+p.role}]);
  const w=mwin();
  if(w){M.w=w;M.ph="end";M.pend=null;pushAll();hostRender();return}
  if(p.role==="boy"&&M.ph!=="boy"){M.pend={id:p.id,n:p.name,from:"x"};M.after=M.ph;M.ph="boy";pushAll();hostRender();return}
@@ -454,39 +454,76 @@ function hostRender(){
 }
 function vget(){let o={voice:"",rate:0.95,pitch:1};try{const j=JSON.parse(localStorage.getItem("mafia-vset")||"{}");if(j.voice)o.voice=j.voice;if(j.rate)o.rate=+j.rate;if(j.pitch)o.pitch=+j.pitch}catch(e){}return o}
 function vset(k,v){const o=vget();o[k]=v;try{localStorage.setItem("mafia-vset",JSON.stringify(o))}catch(e){}}
-function say(t){try{const ss=window.speechSynthesis;if(!ss)return false;ss.cancel();const o=vget(),u=new SpeechSynthesisUtterance(t),vs=ss.getVoices()||[];u.lang="ar-SA";const v=vs.find(x=>x.voiceURI===o.voice)||vs.find(x=>/^ar/i.test(x.lang));if(v){u.voice=v;u.lang=v.lang}u.rate=o.rate;u.pitch=o.pitch;ss.speak(u);return true}catch(e){return false}}
+const CLIPS=[["night1","حلّ الليل. الجميع يغمض عينيه. أصحاب الأدوار الخاصة يختارون الآن."],["night2","حلّ الليل من جديد. الجميع ينام."],["morning","طلع الصباح."],["peace","مرّت الليلة بسلام ولم يُقتل أحد."],["saved","حاولت المافيا القنص، لكن المسعف أنقذ الضحية."],["killed","قُنص أثناء الليل، وكان"],["sniped","أصابته طلقة القناص، وكان"],["doomed","خرج بعد خطأ القناص، وكان"],["discuss","ناقشوا ثم صوّتوا."],["outelim","تم إقصاء"],["outkilled","تم قتل"],["was","وكان"],["tie","تعادل في التصويت، ولم يُقصَ أحد."],["boy","الولد الصالح"],["tookwith","أخذ معه"],["boypick","يختار الآن من يأخذه معه."],["silenced","تم تسكيت"],["today","اليوم."],["reveal","تم توزيع الكروت. كل لاعب يطّلع على دوره سراً."],["winM","انتهت اللعبة. فازت المافيا."],["winC","انتهت اللعبة. فاز المواطنون."]].concat(["godfather","silencer","mafia","medic","elder","mayor","sniper","boy","citizen"].map(r=>["r_"+r,ROLES[r].n]));
+const CLIPT={};CLIPS.forEach(c=>{CLIPT[c[0]]=c[1]});
+let CL={},CUR=null,SQ=0,REC={key:null};
+function idbOpen(){return new Promise((res,rej)=>{try{const r=indexedDB.open("mafia-voice",1);r.onupgradeneeded=()=>r.result.createObjectStore("c");r.onsuccess=()=>res(r.result);r.onerror=()=>rej()}catch(e){rej()}})}
+async function idbAll(){try{const d=await idbOpen();return await new Promise(res=>{const o={},q=d.transaction("c").objectStore("c").openCursor();q.onsuccess=()=>{const c=q.result;if(c){o[c.key]=c.value;c.continue()}else res(o)};q.onerror=()=>res({})})}catch(e){return{}}}
+async function idbPut(k,b){try{const d=await idbOpen();await new Promise(res=>{const t=d.transaction("c","readwrite");t.objectStore("c").put(b,k);t.oncomplete=t.onerror=()=>res()})}catch(e){}}
+async function idbDel(k){try{const d=await idbOpen();await new Promise(res=>{const t=d.transaction("c","readwrite");t.objectStore("c").delete(k);t.oncomplete=t.onerror=()=>res()})}catch(e){}}
+function playBlob(b){return new Promise(res=>{try{const a=new Audio(URL.createObjectURL(b));CUR=a;a.onended=a.onerror=()=>res();const p=a.play();if(p&&p.catch)p.catch(()=>res())}catch(e){res()}})}
+function ttsOne(t){return new Promise(res=>{try{const ss=window.speechSynthesis;if(!ss||!t)return res();const o=vget(),u=new SpeechSynthesisUtterance(t),vs=ss.getVoices()||[];u.lang="ar-SA";const v=vs.find(x=>x.voiceURI===o.voice)||vs.find(x=>/^ar/i.test(x.lang));if(v){u.voice=v;u.lang=v.lang}u.rate=o.rate;u.pitch=o.pitch;u.onend=u.onerror=()=>res();ss.speak(u);setTimeout(res,20000)}catch(e){res()}})}
+function playSeq(segs){
+ const id=++SQ;
+ try{window.speechSynthesis.cancel()}catch(e){}
+ try{if(CUR)CUR.pause()}catch(e){}
+ (async()=>{for(const g of segs){if(id!==SQ)return;if(g.clip&&CL[g.clip])await playBlob(CL[g.clip]);else await ttsOne(g.clip?CLIPT[g.clip]:g.tts)}})();
+ return true;
+}
+function say(t){return playSeq([{tts:t}])}
+function playClip(k){playSeq([{clip:k}])}
+async function delClip(k){delete CL[k];await idbDel(k);hostRender()}
+function stopRec(){try{if(REC.mr&&REC.mr.state!=="inactive")REC.mr.stop()}catch(e){}}
+async function startRec(key){
+ if(REC.key){stopRec();return}
+ try{
+  const st=await navigator.mediaDevices.getUserMedia({audio:true});
+  const mt=["audio/webm;codecs=opus","audio/webm","audio/mp4","audio/ogg"].find(t=>window.MediaRecorder&&MediaRecorder.isTypeSupported(t))||"";
+  const mr=new MediaRecorder(st,mt?{mimeType:mt}:undefined);
+  REC={key,mr,chunks:[],timer:setTimeout(stopRec,20000)};M.recErr="";
+  mr.ondataavailable=e=>{if(e.data&&e.data.size)REC.chunks.push(e.data)};
+  mr.onstop=async()=>{const k=REC.key,ch=REC.chunks,ty=mr.mimeType||mt||"audio/webm";clearTimeout(REC.timer);st.getTracks().forEach(x=>x.stop());REC={key:null};const b=new Blob(ch,{type:ty});if(b.size>800){CL[k]=b;await idbPut(k,b)}hostRender()};
+  mr.start();hostRender();
+ }catch(e){REC={key:null};M.recErr="تعذّر الوصول للميكروفون. اسمح للموقع باستخدامه من إعدادات المتصفح.";hostRender()}
+}
+function toggleRopen(){M.ropen=!M.ropen;hostRender()}
+function rpanel(){
+ const n=CLIPS.filter(c=>CL[c[0]]).length;
+ return `<div class="card"><div class="lbl" style="margin-bottom:8px">🎙️ تسجيل صوتك (${n}/${CLIPS.length})<small>سجّل كل عبارة بصوتك أو صوت صاحبك، وبتنحفظ على هذا الهاتف. العبارة غير المسجّلة بتنقرأ بصوت الهاتف. أسماء اللاعبين دايماً بصوت الهاتف. اضغط ⏺ وتكلم، ثم ⏹.</small></div>${M.recErr?`<div class="hint">${esc(M.recErr)}</div>`:""}${CLIPS.map(c=>`<div class="row"><span class="lbl" style="flex:1">${esc(c[1])}<small>${CL[c[0]]?"✅ مسجّل":"بصوت الهاتف"}</small></span><span style="display:flex;gap:6px"><button class="kb g" onclick="playClip('${c[0]}')">▶</button><button class="kb ${REC.key===c[0]?"":"g"}" onclick="startRec('${c[0]}')">${REC.key===c[0]?"⏹":"⏺"}</button>${CL[c[0]]?`<button class="kb g" onclick="delClip('${c[0]}')">🗑</button>`:""}</span></div>`).join("")}</div>`;
+}
 function hasAr(){try{return (window.speechSynthesis.getVoices()||[]).some(x=>/^ar/i.test(x.lang))}catch(e){return false}}
-function narr(){
+function boyPart(b){return [{clip:"boy"},{tts:b.n},{clip:"tookwith"},{tts:b.t.n},{clip:"was"},{clip:"r_"+b.t.ro}]}
+function narrSegs(){
  const ph=M.ph;
- if(ph==="reveal")return "تم توزيع الكروت. كل لاعب يطّلع على دوره سراً.";
- if(ph==="night")return M.round<=1?"حلّ الليل. الجميع يغمض عينيه. أصحاب الأدوار الخاصة يختارون الآن.":"حلّ الليل من جديد. الجميع ينام.";
+ if(ph==="reveal")return [{clip:"reveal"}];
+ if(ph==="night")return [{clip:M.round<=1?"night1":"night2"}];
  if(ph==="day"&&M.ann){
-  const a=M.ann;let t="طلع الصباح. ";
-  if(a.d.length)t+=a.d.map(d=>d.n+" "+(d.w==="x"?"خرج بعد خطأ القناص":d.w==="s"?"أصابته طلقة القناص":"قُنص أثناء الليل")+"، وكان "+ROLES[d.ro].n+".").join(" ");
-  else t+=a.sv?"حاولت المافيا القنص، لكن المسعف أنقذ الضحية.":"مرّت الليلة بسلام ولم يُقتل أحد.";
-  if(a.boy)t+=" الولد الصالح "+a.boy.n+" أخذ معه "+a.boy.t.n+"، وكان "+ROLES[a.boy.t.ro].n+".";
-  if(M.silenced)t+=" وتم تسكيت "+nm(M.silenced)+" اليوم.";
-  return t+" ناقشوا ثم صوّتوا.";
+  const a=M.ann;let g=[{clip:"morning"}];
+  if(a.d.length)a.d.forEach(d=>{g.push({tts:d.n},{clip:d.w==="x"?"doomed":d.w==="s"?"sniped":"killed"},{clip:"r_"+d.ro})});
+  else g.push({clip:a.sv?"saved":"peace"});
+  if(a.boy)g=g.concat(boyPart(a.boy));
+  if(M.silenced)g.push({clip:"silenced"},{tts:nm(M.silenced)||""},{clip:"today"});
+  g.push({clip:"discuss"});return g;
  }
- if(ph==="boy"&&M.pend)return "الولد الصالح "+M.pend.n+" يختار الآن من يأخذه معه.";
+ if(ph==="boy"&&M.pend)return [{clip:"boy"},{tts:M.pend.n},{clip:"boypick"}];
  if(ph==="vres"&&M.res){
-  const r=M.res;let t=r.el?"تم إقصاء "+r.el.n+"، وكان "+ROLES[r.el.ro].n+".":"تعادل في التصويت، ولم يُقصَ أحد.";
-  if(r.boy)t+=" الولد الصالح "+r.boy.n+" أخذ معه "+r.boy.t.n+"، وكان "+ROLES[r.boy.t.ro].n+".";
-  return t;
+  const r=M.res;let g=r.el?[{clip:"outelim"},{tts:r.el.n},{clip:"was"},{clip:"r_"+r.el.ro}]:[{clip:"tie"}];
+  if(r.boy)g=g.concat(boyPart(r.boy));return g;
  }
- if(ph==="end")return M.w==="mafia"?"انتهت اللعبة. فازت المافيا.":"انتهت اللعبة. فاز المواطنون.";
- return "";
+ if(ph==="end")return [{clip:M.w==="mafia"?"winM":"winC"}];
+ return [];
 }
 function narrate(){
  if(!M||!M.voice||M.ph==="lobby")return;
  const k=M.ph+"|"+M.round+"|"+(M.ph==="day"?JSON.stringify(M.ann):M.ph==="vres"?JSON.stringify(M.res):M.ph==="boy"&&M.pend?M.pend.id:"");
- if(k===M.spk)return;M.spk=k;const t=narr();if(t)say(t);
+ if(k===M.spk)return;M.spk=k;const sg=narrSegs();if(sg.length)playSeq(sg);
 }
 function toggleVoice(){
  M.voice=!M.voice;try{localStorage.setItem("mafia-voice",M.voice?"1":"0")}catch(e){}
  if(M.voice){M.spk=null;if(M.ph==="lobby")say("تم تشغيل الراوي الصوتي")}else{try{window.speechSynthesis.cancel()}catch(e){}}
  hostRender();
 }
+idbAll().then(m=>{CL=m||{};if(M&&M.ropen)hostRender()});
 try{window.speechSynthesis.onvoiceschanged=()=>{if(M&&M.vopen)hostRender()}}catch(e){}
 function toggleSee(){M.seeAll=!M.seeAll;hostRender()}
 function toggleVopen(){M.vopen=!M.vopen;hostRender()}
@@ -498,7 +535,7 @@ function vpanel(){
  <select class="nm" onchange="vset('voice',this.value)">${vs.length?vs.map(v=>`<option value="${esc(v.voiceURI)}" ${v.voiceURI===cur?"selected":""}>${esc(v.name)} (${esc(v.lang)})${/^ar/i.test(v.lang)?" ★":""}</option>`).join(""):`<option>لا توجد أصوات متاحة</option>`}</select>
  <div class="row"><span class="lbl">السرعة</span><input type="range" min="0.6" max="1.3" step="0.05" value="${o.rate}" oninput="vset('rate',this.value)" style="flex:1"></div>
  <div class="row"><span class="lbl">النبرة</span><input type="range" min="0.7" max="1.3" step="0.05" value="${o.pitch}" oninput="vset('pitch',this.value)" style="flex:1"></div>
- <button class="btn sec" onclick="say('طلع الصباح. قُنص أثناء الليل فلان، وكان شيخ المافيا. ناقشوا ثم صوّتوا.')">▶ جرّب الصوت</button></div>`;
+ <button class="btn sec" onclick="playSeq([{clip:'morning'},{tts:'فلان'},{clip:'killed'},{clip:'r_godfather'},{clip:'discuss'}])">▶ جرّب الصوت</button><button class="btn sec" onclick="toggleRopen()">🎙️ ${M.ropen?"إخفاء":"سجّل صوتك أنت"}</button></div>${M.ropen?rpanel():""}`;
 }
 function ctl(){
  return `<div class="bar" style="gap:6px"><button class="kb ${M.voice?"":"g"}" onclick="toggleVoice()">🔊 الراوي بالصوت: ${M.voice?"يعمل":"متوقف"}</button>${M.voice?`<button class="kb g" onclick="toggleVopen()">⚙️ الصوت</button>`:""}${M.me?"":`<button class="kb ${M.seeAll?"":"g"}" onclick="toggleSee()">🎙️ أنا الراوي: ${M.seeAll?"أرى الأدوار":"مخفي"}</button>`}</div>${M.voice&&M.vopen?vpanel():""}${M.voice&&!hasAr()?`<div class="hint">⚠️ ما لقيت صوتاً عربياً على هاتفك. ثبّت صوتاً عربياً من إعدادات تحويل النص إلى كلام (Text-to-speech) بالهاتف.</div>`:""}`;
