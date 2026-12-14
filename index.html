@@ -553,59 +553,32 @@ function hostRender(){if(M&&M.local){localRender();return}try{botsAct()}catch(e)
   if(h)$.insertAdjacentHTML("afterbegin",`<div style="border:2px solid var(--ac);border-radius:16px;padding:10px;margin-bottom:12px"><div class="sub" style="margin:0 0 8px">👤 لاعبك: ${esc(M.me.name)}</div>${h}</div>`);
  }
 }
-function vget(){let o={voice:"",rate:0.95,pitch:1};try{const j=JSON.parse(localStorage.getItem("mafia-vset")||"{}");if(j.voice)o.voice=j.voice;if(j.rate)o.rate=+j.rate;if(j.pitch)o.pitch=+j.pitch}catch(e){}return o}
-function vset(k,v){const o=vget();o[k]=v;try{localStorage.setItem("mafia-vset",JSON.stringify(o))}catch(e){}}
 const CLIPS=[["night1","حلّ الليل. الجميع يغمض عينيه. أصحاب الأدوار الخاصة يختارون الآن."],["night2","حلّ الليل من جديد. الجميع ينام."],["morning","طلع الصباح."],["peace","مرّت الليلة بسلام ولم يُقتل أحد."],["saved","حاولت المافيا القنص، لكن المسعف أنقذ الضحية."],["killed","قُنص أثناء الليل، وكان"],["sniped","أصابته طلقة القناص، وكان"],["doomed","خرج بعد خطأ القناص، وكان"],["discuss","ناقشوا ثم صوّتوا."],["outelim","تم إقصاء"],["outkilled","تم قتل"],["was","وكان"],["tie","تعادل في التصويت، ولم يُقصَ أحد."],["boy","الولد الصالح"],["tookwith","أخذ معه"],["boypick","يختار الآن من يأخذه معه."],["silenced","تم تسكيت"],["today","اليوم."],["reveal","تم توزيع الكروت. كل لاعب يطّلع على دوره سراً."],["winM","انتهت اللعبة. فازت المافيا."],["winC","انتهت اللعبة. فاز المواطنون."]].concat(["godfather","silencer","mafia","medic","elder","mayor","sniper","boy","citizen"].map(r=>["r_"+r,ROLES[r].n]));
 const CLIPT={};CLIPS.forEach(c=>{CLIPT[c[0]]=c[1]});
-let CL={},CUR=null,SQ=0,REC={key:null};
-function idbOpen(){return new Promise((res,rej)=>{try{const r=indexedDB.open("mafia-voice",1);r.onupgradeneeded=()=>r.result.createObjectStore("c");r.onsuccess=()=>res(r.result);r.onerror=()=>rej()}catch(e){rej()}})}
-async function idbAll(){try{const d=await idbOpen();return await new Promise(res=>{const o={},q=d.transaction("c").objectStore("c").openCursor();q.onsuccess=()=>{const c=q.result;if(c){o[c.key]=c.value;c.continue()}else res(o)};q.onerror=()=>res({})})}catch(e){return{}}}
-async function idbPut(k,b){try{const d=await idbOpen();await new Promise(res=>{const t=d.transaction("c","readwrite");t.objectStore("c").put(b,k);t.oncomplete=t.onerror=()=>res()})}catch(e){}}
-async function idbDel(k){try{const d=await idbOpen();await new Promise(res=>{const t=d.transaction("c","readwrite");t.objectStore("c").delete(k);t.oncomplete=t.onerror=()=>res()})}catch(e){}}
+let CUR=null,SQ=0;
 function playBlob(b){return new Promise(res=>{try{const a=new Audio(URL.createObjectURL(b));CUR=a;a.onended=a.onerror=()=>res();const p=a.play();if(p&&p.catch)p.catch(()=>res())}catch(e){res()}})}
-function ttsOne(t){return new Promise(res=>{try{const ss=window.speechSynthesis;if(!ss||!t)return res();const o=vget(),u=new SpeechSynthesisUtterance(t),vs=ss.getVoices()||[];u.lang="ar-SA";const v=vs.find(x=>x.voiceURI===o.voice)||vs.find(x=>/^ar/i.test(x.lang));if(v){u.voice=v;u.lang=v.lang}u.rate=o.rate;u.pitch=o.pitch;u.onend=u.onerror=()=>res();ss.speak(u);setTimeout(res,20000)}catch(e){res()}})}
-const AIV=["nova","shimmer","alloy","onyx","echo","fable","sage","ash","coral"];
-function aget(){let o={key:"",voice:"nova",on:false,prov:"openai",ekey:"",evoice:"NOpBlnGInO9m6vDvFkFC",emodel:"eleven_v4"};try{Object.assign(o,JSON.parse(localStorage.getItem("mafia-ai")||"{}"))}catch(e){}return o}
-function aset(k,v){const o=aget();o[k]=v;try{localStorage.setItem("mafia-ai",JSON.stringify(o))}catch(e){}if(M)hostRender()}
-const ACACHE={};let AIERR="";
-function aiGet(text){
- const o=aget(),el=o.prov==="eleven";if(!o.on||!(el?o.ekey:o.key)||!text)return Promise.resolve(null);
- const ck=(el?"e"+o.evoice+o.emodel:o.voice)+"|"+text;if(ACACHE[ck])return ACACHE[ck];
- const rq=el?fetch("https://api.elevenlabs.io/v1/text-to-speech/"+encodeURIComponent(o.evoice)+"?output_format=mp3_44100_128",{method:"POST",headers:{"xi-api-key":o.ekey,"Content-Type":"application/json"},body:JSON.stringify({text,model_id:o.emodel,language_code:"ar"})}):fetch("https://api.openai.com/v1/audio/speech",{method:"POST",headers:{"Authorization":"Bearer "+o.key,"Content-Type":"application/json"},body:JSON.stringify({model:"gpt-4o-mini-tts",voice:o.voice,input:text,instructions:"تحدّث بالعربية الفصحى المبسّطة بصوت إنساني طبيعي ودافئ كراوٍ لعبة مافيا غامضة، بإيقاع هادئ وتوقفات قصيرة طبيعية.",response_format:"mp3"})});
- const p=rq.then(async r=>{if(!r.ok){AIERR="خطأ "+r.status+(r.status===401?" (مفتاح غير صحيح)":r.status===429?" (الرصيد أو الحد)":"");delete ACACHE[ck];return null}AIERR="";return await r.blob()}).catch(e=>{AIERR="تعذّر الاتصال";delete ACACHE[ck];return null});
+function aget(){let o={key:"",voice:"hind"};try{Object.assign(o,JSON.parse(localStorage.getItem("mafia-nutq")||"{}"))}catch(e){}return o}
+function aset(k,v){const o=aget();o[k]=v;try{localStorage.setItem("mafia-nutq",JSON.stringify(o))}catch(e){}if(M)hostRender()}
+const ACACHE={};let AIERR="",VOICES=null;
+function nutqGet(text){
+ const o=aget();if(!o.key||!text)return Promise.resolve(null);
+ const ck=o.voice+"|"+text;if(ACACHE[ck])return ACACHE[ck];
+ const p=fetch("https://nutq.dev/v1/speech",{method:"POST",headers:{"Authorization":"Bearer "+o.key,"Content-Type":"application/json"},body:JSON.stringify({text,voice:o.voice,language:"ar",model:"nutq-speak-3"})}).then(async r=>{if(!r.ok){AIERR="خطأ "+r.status+(r.status===401?" (المفتاح غير صحيح)":r.status===402?" (انتهى الرصيد)":r.status===422||r.status===404?" (تأكد من اسم الصوت)":"");delete ACACHE[ck];return null}AIERR="";return await r.blob()}).catch(e=>{AIERR="تعذّر الاتصال";delete ACACHE[ck];return null});
  ACACHE[ck]=p;return p;
 }
+async function loadVoices(){
+ const o=aget();if(!o.key){AIERR="أدخل المفتاح أولاً";hostRender();return}
+ try{const r=await fetch("https://nutq.dev/v1/voices",{headers:{"Authorization":"Bearer "+o.key}});if(!r.ok){AIERR="خطأ "+r.status;VOICES=null}else{let j=await r.json();if(!Array.isArray(j))j=j.voices||j.data||Object.values(j);VOICES=j.map(v=>typeof v==="string"?{id:v,label:v}:{id:v.id||v.name||v.voice,label:[v.name||v.id,v.dialect||v.accent||v.language,v.gender].filter(Boolean).join(" · ")}).filter(v=>v.id);AIERR=""}}catch(e){AIERR="تعذّر الاتصال";VOICES=null}
+ hostRender();
+}
+function segText(segs){return segs.map(g=>{let t=String(g.clip?CLIPT[g.clip]:g.tts||"").trim();if(g.clip&&/^r_/.test(g.clip))t+=".";return t}).filter(Boolean).join(" ").replace(/\s+/g," ")}
 function playSeq(segs){
- const id=++SQ;
- try{window.speechSynthesis.cancel()}catch(e){}
- try{if(CUR)CUR.pause()}catch(e){}
- const txt=g=>g.clip?CLIPT[g.clip]:g.tts;
- const pre=segs.map(g=>(g.clip&&CL[g.clip])?null:aiGet(txt(g)));
- (async()=>{for(let k=0;k<segs.length;k++){const g=segs[k];if(id!==SQ)return;if(g.clip&&CL[g.clip]){await playBlob(CL[g.clip]);continue}const b=await pre[k];if(id!==SQ)return;if(b&&b.size>500)await playBlob(b);else await ttsOne(txt(g))}})();
+ const id=++SQ;try{if(CUR)CUR.pause()}catch(e){}
+ const t=segText(segs);if(!t||!aget().key)return false;
+ nutqGet(t).then(b=>{if(id===SQ&&b&&b.size>500)playBlob(b)});
  return true;
 }
 function say(t){return playSeq([{tts:t}])}
-function playClip(k){playSeq([{clip:k}])}
-async function delClip(k){delete CL[k];await idbDel(k);hostRender()}
-function stopRec(){try{if(REC.mr&&REC.mr.state!=="inactive")REC.mr.stop()}catch(e){}}
-async function startRec(key){
- if(REC.key){stopRec();return}
- try{
-  const st=await navigator.mediaDevices.getUserMedia({audio:true});
-  const mt=["audio/webm;codecs=opus","audio/webm","audio/mp4","audio/ogg"].find(t=>window.MediaRecorder&&MediaRecorder.isTypeSupported(t))||"";
-  const mr=new MediaRecorder(st,mt?{mimeType:mt}:undefined);
-  REC={key,mr,chunks:[],timer:setTimeout(stopRec,20000)};M.recErr="";
-  mr.ondataavailable=e=>{if(e.data&&e.data.size)REC.chunks.push(e.data)};
-  mr.onstop=async()=>{const k=REC.key,ch=REC.chunks,ty=mr.mimeType||mt||"audio/webm";clearTimeout(REC.timer);st.getTracks().forEach(x=>x.stop());REC={key:null};const b=new Blob(ch,{type:ty});if(b.size>800){CL[k]=b;await idbPut(k,b)}hostRender()};
-  mr.start();hostRender();
- }catch(e){REC={key:null};M.recErr="تعذّر الوصول للميكروفون. اسمح للموقع باستخدامه من إعدادات المتصفح.";hostRender()}
-}
-function toggleRopen(){M.ropen=!M.ropen;hostRender()}
-function rpanel(){
- const n=CLIPS.filter(c=>CL[c[0]]).length;
- return `<div class="card"><div class="lbl" style="margin-bottom:8px">🎙️ تسجيل صوتك (${n}/${CLIPS.length})<small>سجّل كل عبارة بصوتك أو صوت صاحبك، وبتنحفظ على هذا الهاتف. العبارة غير المسجّلة بتنقرأ بصوت الهاتف. أسماء اللاعبين دايماً بصوت الهاتف. اضغط ⏺ وتكلم، ثم ⏹.</small></div>${M.recErr?`<div class="hint">${esc(M.recErr)}</div>`:""}${CLIPS.map(c=>`<div class="row"><span class="lbl" style="flex:1">${esc(c[1])}<small>${CL[c[0]]?"✅ مسجّل":"بصوت الهاتف"}</small></span><span style="display:flex;gap:6px"><button class="kb g" onclick="playClip('${c[0]}')">▶</button><button class="kb ${REC.key===c[0]?"":"g"}" onclick="startRec('${c[0]}')">${REC.key===c[0]?"⏹":"⏺"}</button>${CL[c[0]]?`<button class="kb g" onclick="delClip('${c[0]}')">🗑</button>`:""}</span></div>`).join("")}</div>`;
-}
-function hasAr(){try{return (window.speechSynthesis.getVoices()||[]).some(x=>/^ar/i.test(x.lang))}catch(e){return false}}
 function boyPart(b){return [{clip:"boy"},{tts:b.n},{clip:"tookwith"},{tts:b.t.n},{clip:"was"},{clip:"r_"+b.t.ro}]}
 function narrSegs(){
  const ph=M.ph;
@@ -633,27 +606,22 @@ function narrate(){
  if(k===M.spk)return;M.spk=k;const sg=narrSegs();if(sg.length)playSeq(sg);
 }
 function toggleVoice(){
+ if(!aget().key){M.vopen=true;M.voice=false;hostRender();return}
  M.voice=!M.voice;try{localStorage.setItem("mafia-voice",M.voice?"1":"0")}catch(e){}
- if(M.voice){M.spk=null;if(M.ph==="lobby")say("تم تشغيل الراوي الصوتي")}else{try{window.speechSynthesis.cancel()}catch(e){}}
+ if(M.voice){M.spk=null;if(M.ph==="lobby")say("تم تشغيل الراوي الصوتي")}else{SQ++;try{if(CUR)CUR.pause()}catch(e){}}
  hostRender();
 }
-idbAll().then(m=>{CL=m||{};if(M&&M.ropen)hostRender()});
-try{window.speechSynthesis.onvoiceschanged=()=>{if(M&&M.vopen)hostRender()}}catch(e){}
 function toggleSee(){M.seeAll=!M.seeAll;hostRender()}
 function toggleVopen(){M.vopen=!M.vopen;hostRender()}
 function vpanel(){
- const o=vget();let vs=[];try{vs=(window.speechSynthesis.getVoices()||[]).slice()}catch(e){}
- vs.sort((x,y)=>(/^ar/i.test(y.lang)?1:0)-(/^ar/i.test(x.lang)?1:0));
- const cur=o.voice||((vs.find(x=>/^ar/i.test(x.lang))||{}).voiceURI)||"";
- return `<div class="card"><div class="lbl" style="margin-bottom:8px">إعدادات الصوت<small>اختر أحسن صوت عربي على هاتفك. الأصوات اللي فيها Google أو Natural أو Neural غالباً أقرب للإنسان.</small></div>
- <select class="nm" onchange="vset('voice',this.value)">${vs.length?vs.map(v=>`<option value="${esc(v.voiceURI)}" ${v.voiceURI===cur?"selected":""}>${esc(v.name)} (${esc(v.lang)})${/^ar/i.test(v.lang)?" ★":""}</option>`).join(""):`<option>لا توجد أصوات متاحة</option>`}</select>
- <div class="row"><span class="lbl">السرعة</span><input type="range" min="0.6" max="1.3" step="0.05" value="${o.rate}" oninput="vset('rate',this.value)" style="flex:1"></div>
- <div class="row"><span class="lbl">النبرة</span><input type="range" min="0.7" max="1.3" step="0.05" value="${o.pitch}" oninput="vset('pitch',this.value)" style="flex:1"></div>
- <div class="card" style="margin:10px 0;padding:12px"><div class="lbl" style="margin-bottom:6px">🧠 صوت ذكاء اصطناعي طبيعي<small>يحتاج مفتاحاً خاصاً بك (يُحفظ على هذا الهاتف فقط). بدونه تبقى الأصوات العادية.</small></div>
- <select class="nm" onchange="aset('prov',this.value)"><option value="openai" ${aget().prov!=="eleven"?"selected":""}>OpenAI</option><option value="eleven" ${aget().prov==="eleven"?"selected":""}>ElevenLabs</option></select>
- ${aget().prov==="eleven"?`<input class="nm" type="password" placeholder="مفتاح ElevenLabs" value="${esc(aget().ekey)}" onchange="aset('ekey',this.value.trim())" style="direction:ltr"><input class="nm" placeholder="Voice ID" value="${esc(aget().evoice)}" onchange="aset('evoice',this.value.trim())" style="direction:ltr"><input class="nm" placeholder="Model" value="${esc(aget().emodel)}" onchange="aset('emodel',this.value.trim())" style="direction:ltr"><div class="hint">إن لم يعمل الموديل جرّب eleven_multilingual_v2 للعربية.</div>`:`<input class="nm" type="password" placeholder="sk-..." value="${esc(aget().key)}" onchange="aset('key',this.value.trim())" style="direction:ltr"><select class="nm" onchange="aset('voice',this.value)">${AIV.map(v=>`<option ${aget().voice===v?"selected":""}>${v}</option>`).join("")}</select>`}
- <button class="btn ${aget().on?"":"sec"}" style="margin-top:6px" onclick="aset('on',${!aget().on})">${aget().on?"✅ الصوت الذكي مفعّل (اضغط للإيقاف)":"تفعيل الصوت الذكي"}</button>${AIERR?`<div class="hint">آخر خطأ: ${esc(AIERR)}. تم الرجوع لصوت الهاتف.</div>`:""}</div>
- <button class="btn sec" onclick="playSeq([{clip:'morning'},{tts:'فلان'},{clip:'killed'},{clip:'r_godfather'},{clip:'discuss'}])">▶ جرّب الصوت</button><button class="btn sec" onclick="toggleRopen()">🎙️ ${M.ropen?"إخفاء":"سجّل صوتك أنت"}</button></div>${M.ropen?rpanel():""}`;
+ const o=aget();
+ return `<div class="card"><div class="lbl" style="margin-bottom:8px">🎙️ الراوي الصوتي (nutq)<small>صوت عربي طبيعي. ألصق مفتاحك من موقع nutq.dev (يُحفظ على هذا الهاتف فقط). بدون مفتاح لا يوجد صوت.</small></div>
+ <input class="nm" type="password" placeholder="nutq_sk_..." value="${esc(o.key)}" onchange="aset('key',this.value.trim())" style="direction:ltr">
+ <div style="display:flex;gap:8px"><input class="nm" list="nvoices" placeholder="اسم الصوت (مثل hind)" value="${esc(o.voice)}" onchange="aset('voice',this.value.trim())" style="direction:ltr;flex:1;margin:0"><button class="kb" onclick="loadVoices()">تحميل الأصوات</button></div>
+ <datalist id="nvoices">${(VOICES||[]).map(v=>`<option value="${esc(v.id)}">${esc(v.label)}</option>`).join("")}</datalist>
+ ${VOICES?`<div class="hint">${VOICES.length} صوت: اضغط على خانة الاسم لاختيار أحدها.</div>`:""}
+ ${AIERR?`<div class="hint">آخر خطأ: ${esc(AIERR)}</div>`:""}
+ <button class="btn sec" style="margin-top:8px" onclick="playSeq([{clip:'morning'},{tts:'فلان'},{clip:'killed'},{clip:'r_godfather'},{clip:'discuss'}])">▶ جرّب الصوت</button></div>`;
 }
 function ctl(){
  return `<div class="bar" style="gap:6px"><button class="kb ${M.voice?"":"g"}" onclick="toggleVoice()">🔊 الراوي بالصوت: ${M.voice?"يعمل":"متوقف"}</button>${M.voice?`<button class="kb g" onclick="toggleVopen()">⚙️ الصوت</button>`:""}${M.me?"":`<button class="kb ${M.seeAll?"":"g"}" onclick="toggleSee()">🎙️ أنا الراوي: ${M.seeAll?"أرى الأدوار":"مخفي"}</button>`}</div>${M.voice&&M.vopen?vpanel():""}${M.voice&&!hasAr()?`<div class="hint">⚠️ ما لقيت صوتاً عربياً على هاتفك. ثبّت صوتاً عربياً من إعدادات تحويل النص إلى كلام (Text-to-speech) بالهاتف.</div>`:""}`;
