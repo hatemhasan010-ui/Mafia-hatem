@@ -240,7 +240,7 @@ async function hostNew(){
  setBody("");$.innerHTML=`<div class="card big"><p class="sub">جارٍ الاتصال…</p></div>`;
  const code=Math.random().toString(36).slice(2,6).toUpperCase();
  if(!await room(code))return noRoom();
- M={code,ph:"lobby",lobby:[],pl:[],round:0,acts:{},ann:null,res:null,det:{},cfg:{},manual:false,w:null,silenced:null,mayor:null,pend:null,after:null,me:null,hname:"",kc:null,ban:{},voice:false,seeAll:false,spk:null,flash:null};
+ M={code,ph:"lobby",lobby:[],pl:[],round:0,acts:{},ann:null,res:null,det:{},cfg:{},manual:false,w:null,silenced:null,mayor:null,pend:null,after:null,me:null,hname:"",kc:null,ban:{},voice:false,seeAll:false,spk:null,flash:null,vopen:false};
  try{M.voice=localStorage.getItem("mafia-voice")==="1"}catch(e){}
  try{M.hname=localStorage.getItem("mafia-name")||""}catch(e){}
  autoM();hostRender();clearInterval(syncT);
@@ -452,7 +452,9 @@ function hostRender(){
   if(h)$.insertAdjacentHTML("afterbegin",`<div style="border:2px solid var(--ac);border-radius:16px;padding:10px;margin-bottom:12px"><div class="sub" style="margin:0 0 8px">👤 لاعبك: ${esc(M.me.name)}</div>${h}</div>`);
  }
 }
-function say(t){try{const ss=window.speechSynthesis;if(!ss)return false;ss.cancel();const u=new SpeechSynthesisUtterance(t);u.lang="ar-SA";const v=(ss.getVoices()||[]).find(x=>/^ar/i.test(x.lang));if(v)u.voice=v;u.rate=0.95;ss.speak(u);return true}catch(e){return false}}
+function vget(){let o={voice:"",rate:0.95,pitch:1};try{const j=JSON.parse(localStorage.getItem("mafia-vset")||"{}");if(j.voice)o.voice=j.voice;if(j.rate)o.rate=+j.rate;if(j.pitch)o.pitch=+j.pitch}catch(e){}return o}
+function vset(k,v){const o=vget();o[k]=v;try{localStorage.setItem("mafia-vset",JSON.stringify(o))}catch(e){}}
+function say(t){try{const ss=window.speechSynthesis;if(!ss)return false;ss.cancel();const o=vget(),u=new SpeechSynthesisUtterance(t),vs=ss.getVoices()||[];u.lang="ar-SA";const v=vs.find(x=>x.voiceURI===o.voice)||vs.find(x=>/^ar/i.test(x.lang));if(v){u.voice=v;u.lang=v.lang}u.rate=o.rate;u.pitch=o.pitch;ss.speak(u);return true}catch(e){return false}}
 function hasAr(){try{return (window.speechSynthesis.getVoices()||[]).some(x=>/^ar/i.test(x.lang))}catch(e){return false}}
 function narr(){
  const ph=M.ph;
@@ -485,9 +487,21 @@ function toggleVoice(){
  if(M.voice){M.spk=null;if(M.ph==="lobby")say("تم تشغيل الراوي الصوتي")}else{try{window.speechSynthesis.cancel()}catch(e){}}
  hostRender();
 }
+try{window.speechSynthesis.onvoiceschanged=()=>{if(M&&M.vopen)hostRender()}}catch(e){}
 function toggleSee(){M.seeAll=!M.seeAll;hostRender()}
+function toggleVopen(){M.vopen=!M.vopen;hostRender()}
+function vpanel(){
+ const o=vget();let vs=[];try{vs=(window.speechSynthesis.getVoices()||[]).slice()}catch(e){}
+ vs.sort((x,y)=>(/^ar/i.test(y.lang)?1:0)-(/^ar/i.test(x.lang)?1:0));
+ const cur=o.voice||((vs.find(x=>/^ar/i.test(x.lang))||{}).voiceURI)||"";
+ return `<div class="card"><div class="lbl" style="margin-bottom:8px">إعدادات الصوت<small>اختر أحسن صوت عربي على هاتفك. الأصوات اللي فيها Google أو Natural أو Neural غالباً أقرب للإنسان.</small></div>
+ <select class="nm" onchange="vset('voice',this.value)">${vs.length?vs.map(v=>`<option value="${esc(v.voiceURI)}" ${v.voiceURI===cur?"selected":""}>${esc(v.name)} (${esc(v.lang)})${/^ar/i.test(v.lang)?" ★":""}</option>`).join(""):`<option>لا توجد أصوات متاحة</option>`}</select>
+ <div class="row"><span class="lbl">السرعة</span><input type="range" min="0.6" max="1.3" step="0.05" value="${o.rate}" oninput="vset('rate',this.value)" style="flex:1"></div>
+ <div class="row"><span class="lbl">النبرة</span><input type="range" min="0.7" max="1.3" step="0.05" value="${o.pitch}" oninput="vset('pitch',this.value)" style="flex:1"></div>
+ <button class="btn sec" onclick="say('طلع الصباح. قُنص أثناء الليل فلان، وكان شيخ المافيا. ناقشوا ثم صوّتوا.')">▶ جرّب الصوت</button></div>`;
+}
 function ctl(){
- return `<div class="bar" style="gap:6px"><button class="kb ${M.voice?"":"g"}" onclick="toggleVoice()">🔊 الراوي بالصوت: ${M.voice?"يعمل":"متوقف"}</button>${M.me?"":`<button class="kb ${M.seeAll?"":"g"}" onclick="toggleSee()">🎙️ أنا الراوي: ${M.seeAll?"أرى الأدوار":"مخفي"}</button>`}</div>${M.voice&&!hasAr()?`<div class="hint">⚠️ ما لقيت صوتاً عربياً على هاتفك. ثبّت صوتاً عربياً من إعدادات تحويل النص إلى كلام (Text-to-speech) بالهاتف.</div>`:""}`;
+ return `<div class="bar" style="gap:6px"><button class="kb ${M.voice?"":"g"}" onclick="toggleVoice()">🔊 الراوي بالصوت: ${M.voice?"يعمل":"متوقف"}</button>${M.voice?`<button class="kb g" onclick="toggleVopen()">⚙️ الصوت</button>`:""}${M.me?"":`<button class="kb ${M.seeAll?"":"g"}" onclick="toggleSee()">🎙️ أنا الراوي: ${M.seeAll?"أرى الأدوار":"مخفي"}</button>`}</div>${M.voice&&M.vopen?vpanel():""}${M.voice&&!hasAr()?`<div class="hint">⚠️ ما لقيت صوتاً عربياً على هاتفك. ثبّت صوتاً عربياً من إعدادات تحويل النص إلى كلام (Text-to-speech) بالهاتف.</div>`:""}`;
 }
 function actsLog(){
  const L={kill:"🔫 قنص",silence:"🤐 تسكيت",save:"🚑 علاج",inspect:"🔮 تحقيق",shoot:"🎯 طلقة",vote:"🗳️ صوّت",boy:"🧒 اختار"};
