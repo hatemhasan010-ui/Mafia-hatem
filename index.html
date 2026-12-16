@@ -251,8 +251,10 @@ async function hostNew(){
  const _t=setInterval(()=>{const e=document.getElementById("dbgs");if(e)e.textContent=(DBG.es||"")+" "+(DBG.last||"")},500);setTimeout(()=>clearInterval(_t),30000);
  const code=Math.random().toString(36).slice(2,6).toUpperCase();
  let okr=false;try{okr=await room(code)}catch(e){DBG.last=String(e&&e.message||e)}
+ let hkp=null;try{hkp=await kpNew()}catch(e){}
+ if(!hkp){$.innerHTML=`<div class="card big"><div class="emoji">🔒</div><p class="sub">المتصفح لا يدعم التشفير. افتح الصفحة عبر https من متصفح حديث.</p></div><button class="btn sec" onclick="home()">رجوع</button>`;return}
  if(!okr){$.innerHTML=`<div class="card big"><div class="emoji">📡</div><p class="sub">تعذّر تحميل مكتبة الاتصال. تأكد من الإنترنت ثم أعد المحاولة.<br><small style="opacity:.7">${esc(DBG.es||"")} ${esc(DBG.last||"")}</small></p></div><button class="btn" onclick="hostNew()">إعادة المحاولة</button><button class="btn sec" onclick="home()">رجوع</button>`;return}
- M={code,ph:"lobby",lobby:[],pl:[],round:0,acts:{},ann:null,res:null,det:{},cfg:{},manual:false,w:null,silenced:null,mayor:null,pend:null,after:null,me:null,hname:"",kc:null,ban:{},voice:false,seeAll:false,spk:null,flash:null,vopen:false,ropen:false,recErr:"",vcOn:false,vc:null};clearInterval(window._vct);window._vct=setInterval(vcTick,1000);
+ M={code,ph:"lobby",lobby:[],pl:[],round:0,acts:{},ann:null,res:null,det:{},cfg:{},manual:false,w:null,silenced:null,mayor:null,pend:null,after:null,me:null,hname:"",kc:null,ban:{},voice:false,seeAll:false,spk:null,flash:null,vopen:false,ropen:false,recErr:"",kp:hkp,keys:{},pk:{},vcOn:false,vc:null};clearInterval(window._vct);window._vct=setInterval(vcTick,1000);
   try{M.hname=localStorage.getItem("mafia-name")||""}catch(e){}
  autoM();hostRender();clearInterval(syncT);
 }
@@ -300,6 +302,7 @@ function nm(id){const p=M.pl.find(q=>q.id===id);return p?p.name:null}
 let SEQ=Date.now();
 function pub(){
  const o={n:++SEQ,t:"state",c:M.code,ph:M.ph,r:M.round,pl:M.pl.map(p=>({id:p.id,n:p.name,a:p.alive,k:!!p.kicked})),lob:M.lobby.map(p=>({id:p.id,n:p.name})),ann:M.ann,res:M.res,w:M.w,sil:M.silenced?nm(M.silenced):null,my:M.mayor?nm(M.mayor):null,bn:M.pend?M.pend.n:null};
+ if(M.kp)o.hk=M.kp.pub;
  if(M.vcOn){const v=M.vc;o.vc={on:1,spk:v&&v.spk||null,sn:v&&v.spk?nm(v.spk):"",left:v&&v.spk?Math.max(0,v.end-Date.now()):0,end:v&&v.end||0}}
  if(M.ph==="end")o.fin=M.pl.map(p=>({n:p.name,a:p.alive,h:p.how||"",ro:p.role}));
  return o;
@@ -325,17 +328,40 @@ function privFor(p){
  const pr=prompts(p).map(x=>({s:x.s,tx:x.tx,opts:x.opts.map(q=>({id:q.id,n:q.n||q.name})),done:M.acts[p.id+":"+x.s]!==undefined}));
  return{n:++SEQ,t:"priv",c:M.code,id:p.id,ro:p.role,al:p.alive,mates:isM(p.role)?M.pl.filter(q=>isM(q.role)&&q.id!==p.id).map(q=>q.name+" ("+ROLES[q.role].n+")"):[],mateIds:isM(p.role)?M.pl.filter(q=>isM(q.role)&&q.id!==p.id).map(q=>q.id):[],pr,dr:M.det[p.id]||null,sl:M.silenced===p.id,my:M.mayor===p.id,bl:p.role==="sniper"?!!p.bullet:null};
 }
-function pushAll(){sendMany([pub()].concat(M.pl.map(privFor)))}
-function pushOne(id){const p=M.pl.find(q=>q.id===id);sendMany(p?[pub(),privFor(p)]:[pub()])}
+/* ---------- تشفير رسائل الأدوار والاختيارات ---------- */
+const b64=u=>btoa(String.fromCharCode(...new Uint8Array(u)));
+const unb=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0));
+async function kpNew(){const kp=await crypto.subtle.generateKey({name:"ECDH",namedCurve:"P-256"},true,["deriveKey"]);return{priv:kp.privateKey,pub:b64(await crypto.subtle.exportKey("raw",kp.publicKey)),jw:await crypto.subtle.exportKey("jwk",kp.privateKey)}}
+async function kpGet(){
+ try{const j=JSON.parse(localStorage.getItem("mafia-kp")||"null");if(j&&j.jw&&j.pub){const priv=await crypto.subtle.importKey("jwk",j.jw,{name:"ECDH",namedCurve:"P-256"},true,["deriveKey"]);return{priv,pub:j.pub}}}catch(e){}
+ const k=await kpNew();try{localStorage.setItem("mafia-kp",JSON.stringify({jw:k.jw,pub:k.pub}))}catch(e){}return k;
+}
+async function kDerive(priv,pubB64){const pk=await crypto.subtle.importKey("raw",unb(pubB64),{name:"ECDH",namedCurve:"P-256"},false,[]);return crypto.subtle.deriveKey({name:"ECDH",public:pk},priv,{name:"AES-GCM",length:256},false,["encrypt","decrypt"])}
+async function enc(key,obj){const iv=crypto.getRandomValues(new Uint8Array(12));const d=await crypto.subtle.encrypt({name:"AES-GCM",iv},key,new TextEncoder().encode(JSON.stringify(obj)));return{iv:b64(iv),d:b64(d)}}
+async function dec(key,m){try{const p=await crypto.subtle.decrypt({name:"AES-GCM",iv:unb(m.iv)},key,unb(m.d));return JSON.parse(new TextDecoder().decode(p))}catch(e){return null}}
+async function sendPriv(p){
+ if(!M||M.local||!M.kp||/^bot/.test(p.id)||(M.me&&p.id===M.me.id))return;
+ const k=M.keys[p.id];if(!k)return;
+ const e=await enc(k,privFor(p));post({t:"x",c:M.code,to:p.id,iv:e.iv,d:e.d});
+}
+async function secSend(o,n){
+ n=n||0;if(!P)return;
+ if(!P.key){if(n<25)setTimeout(()=>secSend(o,n+1),400);return}
+ const e=await enc(P.key,o);post({t:"x",c:P.c,to:"h",from:P.id,iv:e.iv,d:e.d});
+}
+function pushAll(){send(pub());M.pl.forEach(p=>{sendPriv(p)})}
+function pushOne(id){const p=M.pl.find(q=>q.id===id);send(pub());if(p)sendPriv(p)}
 function mwin(){const a=aliveM(),m=a.filter(p=>isM(p.role)).length,o=a.length-m;if(m===0)return"citizens";if(m>=o)return"mafia";return null}
 function allDone(){return M.pl.every(q=>prompts(q).every(x=>M.acts[q.id+":"+x.s]!==undefined))}
 
 function hostMsg(m){
  if(!M||m.c!==M.code)return;
+ if(m.t==="x"){if(m.to!=="h"||!m.from)return;const k=M.keys[m.from];if(!k)return;dec(k,m).then(o=>{if(o&&(o.t==="act"||o.t==="reveal")){o.id=m.from;o.c=M.code;hostMsg(o)}});return}
  if(m.t==="vcdone"){if(M.vc&&M.vc.spk===m.id)vcNext();return}
  if(m.t==="join"){
   const id=String(m.id||"").replace(/[^A-Za-z0-9]/g,"").slice(0,12),n=clean(m.name);if(!id||!n)return;
   if(M.ban[id]){send({t:"kicked",c:M.code,id});return}
+  if(typeof m.pk==="string"&&m.pk.length<200&&M.kp){if(M.pk[id]&&M.pk[id]!==m.pk&&M.ph!=="lobby")return;if(M.pk[id]!==m.pk){M.pk[id]=m.pk;delete M.keys[id];kDerive(M.kp.priv,m.pk).then(k=>{M.keys[id]=k;if(M.ph!=="lobby"){const p=M.pl.find(q=>q.id===id);if(p)sendPriv(p)}}).catch(()=>{})}}
   if(M.ph==="lobby"){
    const e=M.lobby.find(p=>p.id===id);
    if(e)e.name=n;else if(M.lobby.length<20)M.lobby.push({id,name:n});
@@ -356,7 +382,7 @@ function hostMsg(m){
   if(m.s==="boy"){resolveBoy(m.tg);return}
   M.acts[key]=m.tg;
   if(m.s==="inspect"){const tp=M.pl.find(q=>q.id===m.tg);M.det[p.id]={n:tp.name,m:isM(tp.role)}}
-  send(privFor(p));
+  sendPriv(p);
   if(allDone()){if(M.ph==="night")resolveNight();else resolveVote()}else hostRender();
  }
 }
@@ -747,7 +773,9 @@ async function doJoin(){
  P.name=n;P.joined=true;P.t0=Date.now();
  $.innerHTML=`<div class="card big"><div class="emoji">📡</div><p class="sub">جارٍ الاتصال باللعبة…</p></div>`;
  if(!await room(P.c))return noRoom();
- const hello=()=>send({t:"join",c:P.c,id:P.id,name:P.name});
+ try{P.kp=await kpGet()}catch(e){P.kp=null}
+ if(!P.kp){$.innerHTML=`<div class="card big"><div class="emoji">🔒</div><p class="sub">المتصفح لا يدعم التشفير. افتح الصفحة عبر https من متصفح حديث.</p></div>`;return}
+ const hello=()=>send({t:"join",c:P.c,id:P.id,name:P.name,pk:P.kp.pub});
  hello();clearInterval(syncT);
  syncT=setInterval(()=>{
   if(!P)return;
@@ -759,7 +787,9 @@ async function doJoin(){
 function playerMsg(m){
  if(!P||!P.joined||m.c!==P.c)return;
  if(m.t==="kicked"){if(m.id===P.id){P.kicked=true;P.joined=false;clearInterval(syncT);pRender()}return}
- if(m.t==="state"){if(m.n&&P.sn&&m.n<=P.sn)return;P.sn=m.n||0;if(m.vc)m.vc.end=Date.now()+(m.vc.left||0);P.st=m;if(m.ph==="lobby"||m.ph==="reveal"){P.show=false;P.pv=null}}
+ if(m.t==="x"){if(m.to!==P.id)return;if(!P.key){(P.xq=P.xq||[]).push(m);return}dec(P.key,m).then(o=>{if(o&&o.t==="priv"){o.c=P.c;playerMsg(o)}});return}
+ if(m.t==="state"){if(m.hk&&!P.key&&!P.kd&&P.kp){P.kd=1;kDerive(P.kp.priv,m.hk).then(k=>{P.key=k;const q=P.xq||[];P.xq=[];q.forEach(playerMsg)}).catch(()=>{P.kd=0})}
+  if(m.n&&P.sn&&m.n<=P.sn)return;P.sn=m.n||0;if(m.vc)m.vc.end=Date.now()+(m.vc.left||0);P.st=m;if(m.ph==="lobby"||m.ph==="reveal"){P.show=false;P.pv=null}}
  else if(m.t==="priv"&&m.id===P.id){if(m.n&&P.vn&&m.n<=P.vn)return;P.vn=m.n||0;P.pv=m}
  else if(m.t==="closed"&&m.id===P.id)P.closed=true;
  else return;
@@ -768,8 +798,8 @@ function playerMsg(m){
 }
 function pickP(s,id){if(P.sent[s])return;P.sel[s]=id;pRender()}
 function pKey(){const s=P.st,k=s?s.ph+"-"+s.r:"";if(k!==P.key){P.key=k;P.sel={};P.sent={}}}
-function sendAct(s){if(!P.sel[s]||P.sent[s])return;P.sent[s]=true;const m={t:"act",c:P.c,id:P.id,s,tg:P.sel[s]};if(M)hostMsg(m);else send(m);pRender()}
-function sendReveal(){const m={t:"reveal",c:P.c,id:P.id};if(M)hostMsg(m);else send(m)}
+function sendAct(s){if(!P.sel[s]||P.sent[s])return;P.sent[s]=true;const m={t:"act",c:P.c,id:P.id,s,tg:P.sel[s]};if(M)hostMsg(m);else secSend(m);pRender()}
+function sendReveal(){const m={t:"reveal",c:P.c,id:P.id};if(M)hostMsg(m);else secSend(m)}
 function showOn(){hold(1)}
 function showOff(){hold(0)}
 document.addEventListener("pointerup",showOff);document.addEventListener("pointercancel",showOff);document.addEventListener("touchend",showOff);document.addEventListener("touchcancel",showOff);document.addEventListener("contextmenu",e=>{if(e.target.closest&&e.target.closest(".hold"))e.preventDefault()});
