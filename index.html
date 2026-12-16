@@ -354,6 +354,11 @@ function pushOne(id){const p=M.pl.find(q=>q.id===id);send(pub());if(p)sendPriv(p
 function mwin(){const a=aliveM(),m=a.filter(p=>isM(p.role)).length,o=a.length-m;if(m===0)return"citizens";if(m>=o)return"mafia";return null}
 function allDone(){return M.pl.every(q=>prompts(q).every(x=>M.acts[q.id+":"+x.s]!==undefined))}
 
+function hostKey(id,pk){
+ if(typeof pk!=="string"||pk.length>=200||!M||!M.kp)return;
+ if(M.pk[id]&&M.pk[id]!==pk&&M.ph!=="lobby")return;
+ if(M.pk[id]!==pk){M.pk[id]=pk;delete M.keys[id];kDerive(M.kp.priv,pk).then(k=>{M.keys[id]=k;if(M.ph!=="lobby"){const p=M.pl.find(q=>q.id===id);if(p)sendPriv(p)}}).catch(()=>{})}
+}
 function hostMsg(m){
  if(!M||m.c!==M.code)return;
  if(m.t==="x"){if(m.to!=="h"||!m.from)return;const k=M.keys[m.from];if(!k)return;dec(k,m).then(o=>{if(o&&(o.t==="act"||o.t==="reveal")){o.id=m.from;o.c=M.code;hostMsg(o)}});return}
@@ -361,7 +366,7 @@ function hostMsg(m){
  if(m.t==="join"){
   const id=String(m.id||"").replace(/[^A-Za-z0-9]/g,"").slice(0,12),n=clean(m.name);if(!id||!n)return;
   if(M.ban[id]){send({t:"kicked",c:M.code,id});return}
-  if(typeof m.pk==="string"&&m.pk.length<200&&M.kp){if(M.pk[id]&&M.pk[id]!==m.pk&&M.ph!=="lobby")return;if(M.pk[id]!==m.pk){M.pk[id]=m.pk;delete M.keys[id];kDerive(M.kp.priv,m.pk).then(k=>{M.keys[id]=k;if(M.ph!=="lobby"){const p=M.pl.find(q=>q.id===id);if(p)sendPriv(p)}}).catch(()=>{})}}
+  hostKey(id,m.pk);
   if(M.ph==="lobby"){
    const e=M.lobby.find(p=>p.id===id);
    if(e)e.name=n;else if(M.lobby.length<20)M.lobby.push({id,name:n});
@@ -369,7 +374,8 @@ function hostMsg(m){
   }else if(M.pl.some(p=>p.id===id))pushOne(id);
   else send({t:"closed",c:M.code,id});
  }else if(m.t==="sync"){
-  if(M.ph==="lobby")send(pub());else pushOne(m.id);
+  const sid=String(m.id||"").replace(/[^A-Za-z0-9]/g,"").slice(0,12);
+  if(M.ph==="lobby")send(pub());else{hostKey(sid,m.pk);pushOne(sid)}
  }else if(m.t==="reveal"){
   const p=M.pl.find(q=>q.id===m.id);
   if(M.ph==="day"&&p&&p.alive&&p.role==="mayor"&&!M.mayor){M.mayor=p.id;pushAll();hostRender()}
@@ -482,7 +488,7 @@ function hostStart(){
  while(roles.length<n)roles.push("citizen");
  {let tr=0;do{shuffle(roles);tr++}while(tr<20&&M.prevR&&n>1&&new Set(roles).size>1&&M.lobby.every((p,i)=>M.prevR[p.id]===roles[i]));M.prevR={};M.lobby.forEach((p,i)=>{M.prevR[p.id]=roles[i]})}
  M.pl=M.lobby.map((p,i)=>({id:p.id,name:p.name,role:roles[i],alive:true,bullet:roles[i]==="sniper",doom:0}));
- M.ph="reveal";M.round=1;M.w=null;M.ann=null;M.res=null;M.mayor=null;M.silenced=null;M.pend=null;M.acts={};pushAll();hostRender();
+ M.ph="reveal";M.round=1;M.w=null;M.ann=null;M.res=null;M.mayor=null;M.silenced=null;M.pend=null;M.acts={};pushAll();hostRender();setTimeout(()=>{if(M&&M.ph==="reveal")pushAll()},3500);
 }
 function startNightM(first){
  if(!first)M.round++;
@@ -780,9 +786,9 @@ async function doJoin(){
  syncT=setInterval(()=>{
   if(!P)return;
   P.tk=(P.tk||0)+1;
-  if(!P.st)hello();else if(P.tk%4===0)send({t:"sync",c:P.c,id:P.id});
+  if(!P.st)hello();else if((P.st.ph!=="lobby"&&!P.pv)||P.tk%6===0)send({t:"sync",c:P.c,id:P.id,pk:P.kp&&P.kp.pub});
   if(!P.st&&Date.now()-P.t0>8000)pRender();
- },5000);
+ },3000);
 }
 function playerMsg(m){
  if(!P||!P.joined||m.c!==P.c)return;
